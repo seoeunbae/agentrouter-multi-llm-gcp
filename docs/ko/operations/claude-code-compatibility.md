@@ -1,7 +1,5 @@
 # Claude Code 및 Vertex AI / Envoy AI Gateway 호환성 분석 가이드
 
-> **Language**: [English](claude-code-vertex-compatibility.md) | **한국어**
-
 본 문서는 Claude Code(v2.1+) 클라이언트로 Envoy AI Gateway 또는 Google Cloud Vertex AI 엔드포인트를 호출할 때 발생하는 `advisor-tool-2026-03-01` 베타 헤더 오류의 원인을 분석합니다. 아울러 즉시 적용 가능한 클라이언트 조치 방법과 게이트웨이 차원의 장기 아키텍처 해결 방안을 다룹니다.
 
 ---
@@ -148,7 +146,7 @@ export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
 ```
 
 ### 4.2 `~/.claude/settings.json` 영구 반영
-Claude Code의 전역 설정 파일(`~/.claude/settings.json`) 내 `env` 블록에 해당 값을 추가하면 모든 세션에 영구 적용됩니다. 본 저장소의 [`scripts/prepare_ws_settings.py`](../scripts/prepare_ws_settings.py) 스크립트는 이 설정을 자동으로 주입하도록 구성되어 있습니다.
+Claude Code의 전역 설정 파일(`~/.claude/settings.json`) 내 `env` 블록에 해당 값을 추가하면 모든 세션에 영구 적용됩니다. 본 저장소의 [`scripts/prepare_ws_settings.py`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/scripts/prepare_ws_settings.py) 스크립트는 이 설정을 자동으로 주입하도록 구성되어 있습니다.
 
 ```json
 {
@@ -240,5 +238,5 @@ spec:
 ```
 
 ### 5.3 운영 권장 전략 요약
-1. **기본 정책**: 워크스테이션 배포 스크립트([`scripts/prepare_ws_settings.py`](../scripts/prepare_ws_settings.py))와 사용자 설정(`~/.claude/settings.json`)에 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"`을 기본 적용하여 클라이언트 단에서 불필요한 실험적 페이로드 생성을 원천 차단합니다.
+1. **기본 정책**: 워크스테이션 배포 스크립트([`scripts/prepare_ws_settings.py`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/scripts/prepare_ws_settings.py))와 사용자 설정(`~/.claude/settings.json`)에 `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"`을 기본 적용하여 클라이언트 단에서 불필요한 실험적 페이로드 생성을 원천 차단합니다.
 2. **게이트웨이 방어선**: 클라이언트가 환경 변수를 누락하더라도 서비스 중단이 발생하지 않도록 필요시 5.2절의 `EnvoyExtensionPolicy`를 게이트웨이에 함께 배치하여 이중 방어 체계를 구축합니다.

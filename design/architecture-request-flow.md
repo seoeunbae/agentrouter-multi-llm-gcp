@@ -2,7 +2,7 @@
 
 > **Languages:** [English](architecture-request-flow.md) | [한국어](architecture-request-flow.kr.md)
 
-This document provides a comprehensive end-to-end request processing architecture for Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router)), Kubernetes Gateway API Inference Extension (GIE), llm-d-router (EPP), vLLM serving engines, Google Cloud Vertex AI (Gemini & Claude), Arize Phoenix observability, 3-tier multi-authentication (GCIP JWT, Google SA ID Token, Partner API Key), and Redis-backed dual rate limiting and quota policies deployed on Google Kubernetes Engine (GKE).
+This document provides a comprehensive end-to-end request processing architecture for Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router)), Kubernetes Gateway API Inference Extension (GIE), llm-d-router (EPP), vLLM serving engines, Google Cloud Vertex AI (Gemini & Claude), Google Cloud Model Armor & Cloud DLP (`08-model-armor`), Arize Phoenix observability, 3-tier multi-authentication (GCIP JWT, Google SA ID Token, Partner API Key), and Redis-backed dual rate limiting and quota policies deployed on Google Kubernetes Engine (GKE).
 
 ---
 
@@ -54,7 +54,7 @@ flowchart TD
 
     subgraph BackendLayer["6. Backend Serving Layer"]
         subgraph CloudAI["Google Cloud Vertex AI"]
-            BSP["BackendSecurityPolicy\n(Secret/vertex-ai-sa-key credentials)"]:::sec
+            BSP["BackendSecurityPolicy (v1beta1)\n(Keyless GKE Workload Identity: envoy-ai-gateway-sa)"]:::sec
             Gemini["Gemini 2.5 Flash\n(asia-southeast1)"]:::backend
             Claude["Claude Sonnet 5\n(global / GCPAnthropic)"]:::backend
         end
@@ -151,7 +151,7 @@ sequenceDiagram
     ExtProc-->>Envoy: Transformed Request Delivered
 
     Note over Envoy,Vertex: [Step 5: Egress Delegation & Model Execution]
-    Note over Envoy,BSP: Generates Google OAuth2 Access Token using Secret/vertex-ai-sa-key<br/>(Client's corporate JWT is never exposed externally)
+    Note over Envoy,BSP: Obtains Google OAuth2 Access Token via keyless GKE Workload Identity (envoy-ai-gateway-sa)<br/>(Client's corporate JWT is never exposed externally)
     Envoy->>Vertex: POST .../models/claude-sonnet-5:rawPredict<br/>Authorization: Bearer ya29...
     Vertex-->>Envoy: HTTP 200 Streaming Chunks Response
 
@@ -282,7 +282,8 @@ sequenceDiagram
 | **`echo-server`** | `routing` | [`manifests/05-routing/echo-route.yaml`](../manifests/05-routing/echo-route.yaml) | Reflects received request headers as JSON to verify anti-spoofing behavior |
 | **`AIGatewayRoute` (Internal)** | `routing` | [`manifests/05-routing/ai-gateway-route.yaml`](../manifests/05-routing/ai-gateway-route.yaml) | Allows full routing across Gemini, Claude, Gemma-RR, and EPP cache pools |
 | **`AIGatewayRoute` (Partner)** | `routing` | [`manifests/05-routing/partner-route.yaml`](../manifests/05-routing/partner-route.yaml) | Restricts access to `gemma-rr` only for domain `partner.agent-router.internal` |
-| **`BackendSecurityPolicy`** | `routing` | [`manifests/05-routing/ai-gateway-route.yaml`](../manifests/05-routing/ai-gateway-route.yaml) | Fetches Google OAuth2 tokens from `Secret/vertex-ai-sa-key` to call Vertex AI |
+| **`BackendSecurityPolicy`** | `routing` | [`manifests/05-routing/ai-gateway-route.yaml`](../manifests/05-routing/ai-gateway-route.yaml) | Uses keyless GKE Workload Identity (`envoy-ai-gateway-sa`, `v1beta1`) to authenticate to Vertex AI |
+| **`model-armor-extproc`** | `routing` | [`manifests/08-model-armor/envoy-extension-policy.yaml`](../manifests/08-model-armor/envoy-extension-policy.yaml) | Inspects OpenAI & Anthropic (`/v1/messages`) requests and responses via Model Armor & Cloud DLP |
 | **`llm-d-router` (EPP)** | `vllm` | [`manifests/04-inference-pool/llm-d-router.yaml`](../manifests/04-inference-pool/llm-d-router.yaml) | Scores pods using prompt prefix hashes to maximize KV cache reuse (`prefix-cache-scorer`) |
 | **`vllm-server` (2 Pods)** | `vllm` | [`manifests/03-vllm/vllm-deployment.yaml`](../manifests/03-vllm/vllm-deployment.yaml) | Hosts Gemma 2B on NVIDIA L4 GPUs with V1 PagedAttention prefix caching enabled |
 | **`phoenix`** | `phoenix` | [`manifests/07-observability/phoenix/`](../manifests/07-observability/phoenix/) | Persists OTLP traces into Cloud SQL Postgres 16 and serves the web UI (`:6006`) |

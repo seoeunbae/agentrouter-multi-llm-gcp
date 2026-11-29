@@ -1,0 +1,11 @@
+$schema: https://api.gitbook.com/gitbook-docs.yaml
+site:
+  title: AgentRouter Multi LLM GCP
+  structure:
+    - type: space
+      key: space-1
+      title: AgentRouter Multi LLM GCP
+      path: docs
+      default: true
+      content:
+        directory: ./docs

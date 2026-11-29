@@ -1,6 +1,6 @@
 # Agentrouter 기반 멀티 LLM 서빙 아키텍처
 
-> **Languages:** [English](README.md) | [한국어](README.kr.md)
+> **Languages:** [English](README.md) | [한국어](README.kr.md) | **Docs:** [GitBook](https://agentrouter-multi-llm-gcp.gitbook.io/agentrouter-gcp-docs)
 
 Google Kubernetes Engine(GKE) 환경에서 [Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router)(`v1.1.0`), Kubernetes Gateway API Inference Extension(GIE `inference.networking.k8s.io/v1`, `epp:v1.5.0`), vLLM(`v0.29.0`), Google Cloud Model Armor & Cloud DLP 및 Vertex AI를 결합한 엔터프라이즈 멀티 LLM 서빙 플랫폼입니다.
 
@@ -105,18 +105,18 @@ GKE Standard 환경에서 NVIDIA L4 GPU 2대, vLLM v0.29.0(`google/gemma-2-2b-it
 > 또한 적용 전(Before) 기준선은 **`gemma-epp` Warm Cache(접두사 캐시 적중) 상태**를 가정한 값입니다. Cold Cache 요청은 기준선이 더 길어 가드레일 오버헤드 비율(%)이 더 작게 나타납니다.
 > 가드레일 경로별 오버헤드 구조를 보여주는 참고치로 봐 주세요. 실측은 `--mode=cluster`로 수집할 수 있습니다.
 
-GKE 클러스터, LLM 백엔드(`gemma-epp` Warm Cache), 그리고 Google Cloud Model Armor 및 Cloud DLP 템플릿을 모두 **동일 리전(`asia-southeast1`)**에 배치한 상태에서 `EnvoyExtensionPolicy`(`ext_proc`, 요청·응답 `Buffered` 모드) 가드레일 적용 전(`Before`)과 적용 후(`After`)의 **전체 요청-응답 완료 시간(Total E2E Latency)**을 비교 시뮬레이션한 결과입니다 (시나리오당 **Warmup 3회 + 본 시뮬레이션 $N=50$회**).
+GKE 클러스터, LLM 백엔드(`gemma-epp` Warm Cache), 그리고 Google Cloud Model Armor 및 Cloud DLP 템플릿을 모두 **동일 리전(`asia-southeast1`)**에 배치한 상태에서 `EnvoyExtensionPolicy`(`ext_proc`, 요청·응답 `Buffered` 모드) 가드레일 적용 전(`Before`)과 적용 후(`After`)의 **전체 요청-응답 완료 시간(Total E2E Latency)**을 비교 시뮬레이션한 결과입니다 (시나리오당 **Warmup 3회 + 본 시뮬레이션 N=50회**).
 
-#### 1) 게이트웨이 E2E 전·후 지연시간 비교 (시뮬레이션, `gemma-epp` Warm Cache 기준, $N=50$)
+#### 1) 게이트웨이 E2E 전·후 지연시간 비교 (시뮬레이션, `gemma-epp` Warm Cache 기준, N=50)
 
-| 구분 | 시나리오 | P50 (중앙값) | P95 | P99 | 평균 (Mean) | 적용 전(`182.7ms`) 대비 증감 ($\Delta$ P50) | 백엔드 LLM 호출 |
+| 구분 | 시나리오 | P50 (중앙값) | P95 | P99 | 평균 (Mean) | 적용 전(`182.7ms`) 대비 증감 (Δ P50) | 백엔드 LLM 호출 |
 |---|---|---:|---:|---:|---:|---:|---|
 | **적용 전 (Before)** | 가드레일 OFF (`EnvoyExtensionPolicy` 미적용) | **182.7 ms** *(TTFT 136.6 ms)* | **212.5 ms** | **217.0 ms** | **183.4 ms** | 기준선 (Baseline) | 호출됨 (100%) |
 | **적용 후 (After #1)** | **정상 프롬프트 (`ALLOWED`)** — 요청 + 응답 양방향 검사 (2회) | **287.6 ms** | **324.8 ms** | **338.6 ms** | **290.6 ms** | **+101.6 ms** (+55.6%) | 호출됨 (100%) |
 | **적용 후 (After #2)** | **PII 포함 프롬프트 (`REDACTED_PII`)** — Cloud DLP 마스킹(`BodyMutation`) + 응답 검사 | **310.8 ms** | **350.1 ms** | **362.7 ms** | **313.5 ms** | **+131.0 ms** (+71.7%) | 마스킹 후 호출됨 |
 | **적용 후 (After #3)** | **프롬프트 인젝션 / 탈옥 시도 (`BLOCKED_REQUEST`)** — `ext_proc` 즉시 `HTTP 403` 차단 | **61.2 ms** | **105.5 ms** | **118.8 ms** | **66.3 ms** | **-121.5 ms (-66.5% 단축)** | **호출 차단 (0%)** |
 
-#### 2) Model Armor 단일 API 호출 단계별 소요 시간 (시뮬레이션 샘플링 값, $N=50$)
+#### 2) Model Armor 단일 API 호출 단계별 소요 시간 (시뮬레이션 샘플링 값, N=50)
 
 | 단일 검사 단계 (Component) | 수행 작업 | P50 | P95 | P99 | 평균 (Mean) |
 |---|---|---:|---:|---:|---:|
@@ -204,6 +204,7 @@ kubectl apply -k .build/manifests/07-observability
 kubectl apply -k .build/manifests/08-model-armor
 ```
 
+상세한 배포 절차 및 Makefile 타겟은 [빠른 시작 및 배포 가이드](docs/ko/getting-started/quickstart.md)를 참고하십시오.
 상세한 시나리오별 검증 방법은 [수동 테스트 가이드](tests/manual-test-guide.kr.md)를 참고하십시오.
-GCP 계정 권한, L4 GPU 쿼터 확인 및 허깅페이스 토큰 설정을 포함한 단계별 튜토리얼은 [고객 워크숍 가이드](docs/workshop-guide.kr.md)를 참고하십시오.
-Claude Code의 실험적 베타 헤더(advisor-tool-2026-03-01)와 Vertex AI 간 호환성 이슈 원인 분석 및 게이트웨이 단 해결 방안은 [Claude Code 및 Vertex AI 호환성 가이드](docs/claude-code-vertex-compatibility.kr.md)를 참고하십시오.
+GCP 계정 권한, L4 GPU 쿼터 확인 및 허깅페이스 토큰 설정을 포함한 단계별 튜토리얼은 [고객 워크숍 가이드](docs/ko/getting-started/workshop-guide.md)를 참고하십시오.
+Claude Code의 실험적 베타 헤더(advisor-tool-2026-03-01)와 Vertex AI 간 호환성 이슈 원인 분석 및 게이트웨이 단 해결 방안은 [Claude Code 및 Vertex AI 호환성 가이드](docs/ko/operations/claude-code-compatibility.md)를 참고하십시오.

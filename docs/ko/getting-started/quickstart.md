@@ -89,7 +89,7 @@ kubectl apply -k .build/manifests/08-model-armor
 | `make benchmark` | 클러스터 내부 `e2e-benchmark-job` (`benchmark.py`) 실행 |
 | `make benchmark-model-armor` | 클러스터 접속 가능 시 `model-armor-benchmark-job`, 미접속 시 로컬 시뮬레이션 모드 실행 |
 | `make test` | 오프라인 Python 단위 테스트 실행 (`pytest -q tests/unit`) |
-| `make sync-docs` | 루트 SSOT 문서를 `docs-site/docs/`로 동기화 |
+| `make sync-docs` | 루트 SSOT 문서 및 다이어그램 자산을 GitBook `docs/`로 동기화 |
 | `make clean` / `make destroy` | Kubernetes LoadBalancer 및 워크로드 선삭제 후 `terraform destroy` 및 `.build/` 정리 |
 
 ---

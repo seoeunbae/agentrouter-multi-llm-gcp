@@ -30,7 +30,7 @@ jobs:
       - name: Run unit tests
         run: pytest -v tests/unit
 
-      - name: Verify docs-site matches canonical root docs
+      - name: Verify GitBook docs/ matches canonical sources & links
         run: python3 scripts/sync_docs.py --check
 
   kustomize-validate:

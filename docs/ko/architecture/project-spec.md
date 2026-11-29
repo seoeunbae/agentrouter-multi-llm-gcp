@@ -29,7 +29,7 @@
 | 13 | Google Cloud Model Armor & DLP | OpenAI·Anthropic(JSON/SSE) 양방향 검사 및 Cloud DLP PII 마스킹 `08-model-armor` `ext_proc` | M3 (완료) |
 | 14 | E2E Benchmark & Unit Tests | 3대 라우팅·Model Armor 벤치마크, `pytest` 단위 테스트 및 GitHub Actions CI | E2E (완료) |
 | 15 | Out-of-Tree Render & Teardown | `.build/` 렌더링 스크립트(`scripts/render_manifests.py`) 및 Makefile 자동화 | M4 (완료) |
-| 16 | Bilingual Docs & MkDocs Site | 루트 문서 SSOT → MkDocs Material 자동 동기화(`scripts/sync_docs.py`) 및 GitHub Actions Pages 배포 | Final (완료) |
+| 16 | Bilingual Docs & GitBook Site | 루트 문서 SSOT → GitBook(`docs/`, `.gitbook.yaml`, `scripts/sync_docs.py`) 자동 동기화 및 CI 정합성 검증 | Final (완료) |
 
 ---
 

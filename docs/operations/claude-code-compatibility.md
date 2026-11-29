@@ -1,7 +1,5 @@
 # Claude Code Compatibility Guide for Vertex AI & Envoy AI Gateway
 
-> **Language**: **English** | [한국어](claude-code-vertex-compatibility.kr.md)
-
 This document analyzes the root cause of the `advisor-tool-2026-03-01` beta header error (`HTTP 400 Bad Request`) that occurs when invoking Google Cloud Vertex AI or Envoy AI Gateway from Claude Code (v2.1+). It provides immediate client-side remediation steps as well as long-term gateway-level architectural solutions.
 
 ---
@@ -148,7 +146,7 @@ export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
 ```
 
 ### 4.2 Persistent Configuration via `~/.claude/settings.json`
-Add the flag to the `env` block in `~/.claude/settings.json` so it applies across all invocations. The helper script [`scripts/prepare_ws_settings.py`](../scripts/prepare_ws_settings.py) in this repository automatically injects this key:
+Add the flag to the `env` block in `~/.claude/settings.json` so it applies across all invocations. The helper script [`scripts/prepare_ws_settings.py`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/scripts/prepare_ws_settings.py) in this repository automatically injects this key:
 
 ```json
 {
@@ -240,5 +238,5 @@ spec:
 ```
 
 ### 5.3 Recommended Defense-in-Depth Strategy
-1. **Primary Defense (Client-Side)**: Set `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"` in workstation provisioning scripts ([`scripts/prepare_ws_settings.py`](../scripts/prepare_ws_settings.py)) and default user profiles (`~/.claude/settings.json`) to prevent clients from generating unsupported payloads.
+1. **Primary Defense (Client-Side)**: Set `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"` in workstation provisioning scripts ([`scripts/prepare_ws_settings.py`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/scripts/prepare_ws_settings.py)) and default user profiles (`~/.claude/settings.json`) to prevent clients from generating unsupported payloads.
 2. **Secondary Defense (Gateway-Side)**: Deploy the `EnvoyExtensionPolicy` sanitizer on the gateway so that unconfigured or newly updated clients continue to function without interruption.

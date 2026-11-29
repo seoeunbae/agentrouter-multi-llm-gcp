@@ -89,7 +89,7 @@ kubectl apply -k .build/manifests/08-model-armor
 | `make benchmark` | Launches `e2e-benchmark-job` (`benchmark.py`) for 3-arm routing comparison |
 | `make benchmark-model-armor` | Launches `model-armor-benchmark-job` in cluster mode, or runs local simulation when no cluster is reachable |
 | `make test` | Runs offline Python unit tests (`pytest -q tests/unit`) |
-| `make sync-docs` | Synchronizes canonical root docs into `docs-site/docs/` |
+| `make sync-docs` | Synchronizes canonical root docs and diagram assets into GitBook `docs/` |
 | `make clean` / `make destroy` | Deletes Kubernetes LoadBalancer services and workloads before running `terraform destroy` and removing `.build/` |
 
 ---

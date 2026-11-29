@@ -119,5 +119,5 @@ def test_render_manifests_out_of_tree_and_resolves_placeholders(tmp_path):
     assert "GCP_REGION_PLACEHOLDER" in src_route
 
 
-def test_docs_site_is_in_sync_with_root_docs():
+def test_gitbook_docs_are_in_sync_and_valid():
     assert SYNC_DOCS.sync(REPO_ROOT, check_only=True) == 0
