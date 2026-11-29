@@ -5,7 +5,7 @@ hide:
 
 # Multi-LLM Serving Architecture with Agentrouter
 
-An enterprise multi-LLM serving platform combining **[Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router)** (`v1.1.0`), **Kubernetes Gateway API Inference Extension (GIE `v1.6.0`)**, **llm-d-router (`EPP v0.10.0`)**, **vLLM**, **Google Cloud Model Armor & Cloud DLP**, and **Vertex AI** on **Google Kubernetes Engine (GKE)**.
+An enterprise multi-LLM serving platform combining **[Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router)** (`v1.1.0`), **Kubernetes Gateway API Inference Extension (GIE `inference.networking.k8s.io/v1`, `epp:v1.5.0`)**, **vLLM (`v0.29.0`)**, **Google Cloud Model Armor & Cloud DLP**, and **Vertex AI** on **Google Kubernetes Engine (GKE)**.
 
 <div class="grid cards" markdown>
 

@@ -1,5 +1,7 @@
 # Claude Code 및 Vertex AI / Envoy AI Gateway 호환성 분석 가이드
 
+> **Language**: [English](../operations/claude-code-compatibility.md) | **한국어**
+
 본 문서는 Claude Code(v2.1+) 클라이언트로 Envoy AI Gateway 또는 Google Cloud Vertex AI 엔드포인트를 호출할 때 발생하는 `advisor-tool-2026-03-01` 베타 헤더 오류의 원인을 분석합니다. 아울러 즉시 적용 가능한 클라이언트 조치 방법과 게이트웨이 차원의 장기 아키텍처 해결 방안을 다룹니다.
 
 ---

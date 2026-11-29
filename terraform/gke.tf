@@ -29,5 +29,5 @@ resource "google_container_cluster" "main" {
     services_secondary_range_name = "services"
   }
 
-  deletion_protection = false
+  deletion_protection = var.deletion_protection
 }

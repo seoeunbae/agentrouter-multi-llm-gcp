@@ -24,6 +24,8 @@ flowchart TD
         GC -->|"엔진으로 프록시 파드 배포"| GW
         SP["SecurityPolicy<br/>(agent-router-jwt)<br/>(기본값: 사내 JWT 검증)"]:::entry
         SP -->|"게이트웨이 전역 정책 부착"| GW
+        MA["EnvoyExtensionPolicy<br/>(model-armor-guardrail-policy)<br/>(ext_proc: Model Armor + Cloud DLP)"]:::entry
+        MA -->|"LLM POST 요청·응답 양방향 검사"| GW
     end
 
     subgraph RouteLayer["3. 지능형 라우팅 계층 (L7 및 AI 모델 분기)"]
@@ -58,6 +60,7 @@ flowchart TD
 | **`EnvoyProxy`** | **시공 사양서**: 데이터 플레인 Envoy 파드의 CPU·메모리 자원, 복제본 수, 로깅 레벨, 외부 LoadBalancer 옵션을 정의합니다. | `routing/envoy-custom-proxy` | [`manifests/01-gateway/envoy-proxy.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/01-gateway/envoy-proxy.yaml) |
 | **`Gateway`** | **건물 정문**: 실제 외부 트래픽을 수신하는 진입점입니다. 포트(8080)를 열고 GCP 외부 LoadBalancer IP를 할당받습니다. | `routing/envoy-ai-gateway`<br/>(외부 IP: `<GATEWAY_IP>`) | [`manifests/01-gateway/gateway.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/01-gateway/gateway.yaml) |
 | **`SecurityPolicy`** | **보안 출입 검문소**: Gateway 또는 Route에 부착되어 JWT 서명 검증, API Key 인증, 테넌트 헤더 주입을 실행합니다. | `routing/agent-router-jwt`<br/>`routing/partner-apikey` | [`manifests/02-security/security-policy.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/02-security/security-policy.yaml)<br/>[`manifests/05-routing/partner-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/partner-route.yaml) |
+| **`EnvoyExtensionPolicy`** | **AI 가드레일 검문소**: `model-armor-extproc` gRPC(`:9002`)를 호출해 LLM 엔드포인트의 프롬프트 인젝션 차단 및 Cloud DLP PII 마스킹을 수행합니다(`/authtest` 등 비-LLM 경로는 자동 통과). | `routing/model-armor-guardrail-policy` | [`manifests/08-model-armor/envoy-extension-policy.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/08-model-armor/envoy-extension-policy.yaml)<br/>[`manifests/08-model-armor/app/server.py`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/08-model-armor/app/server.py) |
 | **`HTTPRoute`** | **일반 경로 안내판**: 표준 URL 경로(`/authtest`)나 헤더를 기준으로 일반 K8s Service로 트래픽을 전달합니다. | `routing/authtest` | [`manifests/05-routing/echo-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/echo-route.yaml) |
 | **`AIGatewayRoute`** | **AI 전용 라우터**: HTTP 요청 본문(JSON)을 파싱하여 `model` 필드(`gemini-2.5-flash`, `gemma-rr`)를 읽은 뒤 적합한 AI 백엔드로 분기합니다. | `routing/envoy-ai-gw-router`<br/>`routing/partner-router` | [`manifests/05-routing/ai-gateway-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/ai-gateway-route.yaml)<br/>[`manifests/05-routing/partner-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/partner-route.yaml) |
 | **`AIServiceBackend`** | **AI 백엔드 인터페이스**: 백엔드 프로토콜 스키마(OpenAI, GCPVertexAI, GCPAnthropic 등)를 선언하고 데이터 변환을 담당합니다. | `routing/vertex-ai-backend`<br/>`routing/vertex-ai-claude-backend`<br/>`routing/vllm-rr-backend`<br/>`routing/partner-vllm-backend` | [`manifests/05-routing/ai-gateway-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/ai-gateway-route.yaml)<br/>[`manifests/05-routing/partner-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/partner-route.yaml) |

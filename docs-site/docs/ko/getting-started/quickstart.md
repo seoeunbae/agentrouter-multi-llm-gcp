@@ -27,13 +27,15 @@ gcloud services enable compute.googleapis.com container.googleapis.com \
   sqladmin.googleapis.com storage.googleapis.com iam.googleapis.com \
   iamcredentials.googleapis.com aiplatform.googleapis.com \
   identitytoolkit.googleapis.com firebase.googleapis.com \
-  modelarmor.googleapis.com dlp.googleapis.com --project=$GCP_PROJECT
+  monitoring.googleapis.com modelarmor.googleapis.com dlp.googleapis.com \
+  --project=$GCP_PROJECT
 
 # 3. 인프라 프로비저닝 및 매니페스트 원스톱 배포
 make deploy
 
-# 4. 3대 라우팅 비교 벤치마크 실행
+# 4. 3대 라우팅 비교 벤치마크 및 Model Armor 지연시간 벤치마크 실행
 make benchmark
+make benchmark-model-armor
 
 # 5. 인프라 정리 및 비용 차단 (LoadBalancer 선삭제 후 Terraform Destroy)
 make clean
@@ -43,33 +45,34 @@ make clean
 
 ## 3. 단계별 매니페스트 수동 배포
 
-매니페스트는 의존성 순서에 따라 번호별 폴더(`00-setup` ~ `08-model-armor`)로 정렬되어 있습니다.
+매니페스트는 Git 추적 파일을 수정하지 않고 `.build/` 디렉터리에 렌더링한 뒤 의존성 순서(`00-setup` ~ `08-model-armor`)대로 배포합니다.
 
 ```bash
-# 0. 환경변수 치환 및 백엔드 인증 시크릿 생성
-make update-manifests
+# 0. .build/ 매니페스트 렌더링 및 런타임 시크릿 생성
+make render-manifests
 make setup-secrets
 
 # 1. 기본 CRD 및 컨트롤러 설치
-kubectl apply --server-side -f manifests/00-setup/envoy-gateway-crds.yaml
-kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-controller.yaml
-kubectl apply -f manifests/00-setup/gie-install.yaml
-kubectl apply -f manifests/00-setup/agent-router.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-config.yaml
-kubectl apply -f manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/envoy-gateway-crds.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/agent-router-crds.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-controller.yaml
+kubectl apply -f .build/manifests/00-setup/gie-install.yaml
+kubectl apply -f .build/manifests/00-setup/agent-router.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-config.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
 kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=180s
 kubectl rollout status deployment/ai-gateway-controller -n default --timeout=180s
 
 # 2. 게이트웨이 및 워크로드 순차 배포
-kubectl apply -k manifests/01-gateway
-kubectl apply -k manifests/02-security
-kubectl apply -k manifests/03-vllm
-kubectl apply -k manifests/04-inference-pool
-kubectl apply -k manifests/05-routing
-kubectl apply -k manifests/06-traffic-policy
-kubectl apply -k manifests/07-observability
-kubectl apply -k manifests/08-model-armor
+#    (선택형 TLS: `routing`에 `gateway-tls-cert` 시크릿 생성 후 `.build/manifests/01-gateway-tls` 적용)
+kubectl apply -k .build/manifests/01-gateway
+kubectl apply -k .build/manifests/02-security
+kubectl apply -k .build/manifests/03-vllm
+kubectl apply -k .build/manifests/04-inference-pool
+kubectl apply -k .build/manifests/05-routing
+kubectl apply -k .build/manifests/06-traffic-policy
+kubectl apply -k .build/manifests/07-observability
+kubectl apply -k .build/manifests/08-model-armor
 ```
 
 ---
@@ -78,14 +81,16 @@ kubectl apply -k manifests/08-model-armor
 
 | 명령어 | 설명 |
 |---|---|
-| `make deploy` | `terraform apply` 실행 후 GKE 자격증명 획득, 매니페스트 플레이스홀더 치환, 전체 K8s 매니페스트(`00`~`08`) 배포 |
-| `make deploy-model-armor` | Google Cloud Model Armor 및 Cloud DLP 템플릿만 타겟 프로비저닝 후 `manifests/08-model-armor` 배포 |
-| `make update-manifests` | Terraform 출력값(`PROJECT_ID`, `GCS_BUCKET_NAME`, `GSA_EMAIL`, `SQL_CONNECTION_NAME`, `MODEL_ARMOR_TEMPLATE_ID`)을 YAML 매니페스트에 치환 |
-| `make setup-secrets` | `routing` 네임스페이스에 `vertex-ai-sa-key` Kubernetes Secret 생성 |
-| `make apply-manifests` | 번호별 Kustomize 디렉토리(`00-setup` ~ `08-model-armor`) 순차 배포 및 Cloud Monitoring 대시보드 생성 |
-| `make benchmark` | 클러스터 내부 `e2e-benchmark-job` 실행 및 3대 라우팅 지연시간/캐시 적중 결과 출력 |
-| `make placeholders` | Git 커밋 전 매니페스트 내 환경변수 값을 플레이스홀더로 복원 |
-| `make clean` / `make destroy` | Kubernetes LoadBalancer 및 워크로드 선삭제 후 `terraform destroy` 수행 |
+| `make deploy` | `terraform apply` 실행 후 GKE 자격증명 획득, `.build/` 매니페스트 렌더링, 시크릿 생성 및 전체(`00`~`08`) 배포 |
+| `make deploy-model-armor` | Google Cloud Model Armor 및 Cloud DLP 리소스만 타겟 프로비저닝 후 `.build/manifests/08-model-armor` 배포 |
+| `make render-manifests` | Terraform 출력값과 환경변수를 추적되지 않는 `.build/`에 렌더링 (`make update-manifests` 별칭 유지) |
+| `make setup-secrets` | `hf-token`, `phoenix-db-secret`, `keyissuer-admin-token`, 초기 `partner-api-keys`를 멱등 생성 (Vertex AI는 기본 키리스 Workload Identity 사용) |
+| `make apply-manifests` | 렌더링된 번호별 Kustomize 디렉토리(`00-setup` ~ `08-model-armor`) 순차 배포 및 Cloud Monitoring 대시보드 생성 |
+| `make benchmark` | 클러스터 내부 `e2e-benchmark-job` (`benchmark.py`) 실행 |
+| `make benchmark-model-armor` | 클러스터 접속 가능 시 `model-armor-benchmark-job`, 미접속 시 로컬 시뮬레이션 모드 실행 |
+| `make test` | 오프라인 Python 단위 테스트 실행 (`pytest -q tests/unit`) |
+| `make sync-docs` | 루트 SSOT 문서를 `docs-site/docs/`로 동기화 |
+| `make clean` / `make destroy` | Kubernetes LoadBalancer 및 워크로드 선삭제 후 `terraform destroy` 및 `.build/` 정리 |
 
 ---
 

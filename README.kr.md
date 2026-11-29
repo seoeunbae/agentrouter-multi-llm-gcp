@@ -2,7 +2,7 @@
 
 > **Languages:** [English](README.md) | [한국어](README.kr.md)
 
-Google Kubernetes Engine(GKE) 환경에서 [Agentrouter(formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router)(버전 1.1.0 기반), Kubernetes Gateway API Inference Extension(GIE 버전 1.6.0 기반), llm-d-router(EPP 버전 0.10.0 기반), vLLM 및 Vertex AI를 결합한 엔터프라이즈 멀티 LLM 서빙 플랫폼입니다.
+Google Kubernetes Engine(GKE) 환경에서 [Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router)(`v1.1.0`), Kubernetes Gateway API Inference Extension(GIE `inference.networking.k8s.io/v1`, `epp:v1.5.0`), vLLM(`v0.29.0`), Google Cloud Model Armor & Cloud DLP 및 Vertex AI를 결합한 엔터프라이즈 멀티 LLM 서빙 플랫폼입니다.
 
 ---
 
@@ -13,7 +13,7 @@ Google Kubernetes Engine(GKE) 환경에서 [Agentrouter(formerly Envoy AI Gatewa
 - **인프라 계층**: GKE Standard 클러스터, 2대의 NVIDIA L4 GPU Spot 노드풀(`g2-standard-8`), Cloud SQL PostgreSQL 16 인스턴스 및 Cloud Storage 버킷으로 구성됩니다.
 - **모델 서빙 계층**: Cloud Storage FUSE 드라이버로 모델 가중치를 컨테이너에 직접 마운트합니다. vLLM v0.29.0 엔진으로 구동되며 PagedAttention V1 접두사 캐싱(Prefix Caching)을 활성화합니다.
 - **지능형 라우팅 계층**: [Agentrouter(formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router)가 수신 요청 본문(JSON)을 버퍼링한 뒤 `model` 필드를 파싱하여 최적 백엔드로 분기합니다. Kubernetes GIE 규격 `InferencePool`과 `llm-d-router`(EPP) 접두사 스코어러를 연계해 캐시 친화적인 GPU 파드로 요청을 유도합니다.
-- **다계층 보안 및 인가 계층**: 사내 임직원용 GCIP JWT, 내부 서비스용 Google SA ID 토큰, 외부 파트너용 API Key 인증을 게이트웨이 레벨에서 단일 처리합니다.
+- **다계층 보안 · 최소 권한 IAM · AI 가드레일**: 사내 임직원용 GCIP JWT, 내부 서비스용 Google SA ID 토큰, 외부 파트너용 API Key 인증을 게이트웨이 레벨에서 단일 처리합니다. 워크로드별 최소 권한 GKE Workload Identity 서비스 계정, 선택형 HTTPS/TLS 오버레이(`manifests/01-gateway-tls/`), 그리고 OpenAI 및 Anthropic(`/v1/messages`) 요청·응답을 양방향 검사하는 Google Cloud Model Armor + Cloud DLP(`08-model-armor`)를 제공합니다.
 - **트래픽 제어 계층**: Redis 기반 분산 카운터를 활용해 토큰 단위 속도 제한(`BackendTrafficPolicy`)과 파트너별 토큰 예산 격리(`QuotaPolicy`)를 동시에 집행합니다.
 - **관측성 계층**: [Arize Phoenix](https://github.com/Arize-ai/phoenix)를 Cloud SQL 백엔드와 연동하여 OTLP 트레이스를 영구 적재한 뒤 Google Cloud Monitoring으로 GPU 및 접두사 캐시 지표를 실시간 수집합니다.
 
@@ -125,7 +125,7 @@ GKE 클러스터, LLM 백엔드(`gemma-epp` Warm Cache), 그리고 Google Cloud 
 - **정상 요청 및 PII 마스킹 오버헤드**: 동일 리전(`asia-southeast1`)을 가정한 시뮬레이션에서 요청·응답 양방향 가드레일 검사를 수행할 때 정상 프롬프트는 **P50 기준 `+101.6ms`**(`52.9ms` + `46.3ms`), Cloud DLP 마스킹(`BodyMutation`)이 동반되는 PII 프롬프트는 **`+131.0ms`**가 추가됩니다.
 - **프롬프트 인젝션 / 탈옥 조기 차단 효과**: 공격 프롬프트는 게이트웨이 `model-armor-extproc` 단에서 즉시 `HTTP 403 Forbidden`으로 차단되어 백엔드 LLM을 호출하지 않으므로 백엔드 GPU 연산 및 토큰 비용을 100% 절감합니다. 이번 시뮬레이션에서는 Warm Cache 백엔드 추론(`~182.7ms`)과 응답 검사를 건너뛰고 **P50 `61.2ms`** 만에 차단 응답을 반환해 **응답 시간이 66.5%(`-121.5ms`) 단축**되었습니다. 이 단축률은 시뮬레이션 값이며, Cold Cache나 긴 생성 응답을 기준으로 하면 차이는 더 커집니다.
 
-원시 로그 및 상세 데이터는 `.agents/reports/benchmark-summary-postauth.md`, `tests/e2e/benchmark/job.yaml`, 그리고 `tests/e2e/benchmark/benchmark_model_armor.py`(`make benchmark-model-armor`, 5.3 수치는 로컬 시뮬레이션 모드 결과)를 확인하십시오.
+상세 벤치마크 스크립트 및 테스트 코드는 `tests/e2e/benchmark/benchmark.py`, `tests/e2e/benchmark/benchmark_model_armor.py`(`make benchmark-model-armor`, 5.3 수치는 로컬 시뮬레이션 모드 결과) 및 `tests/unit/`을 확인하십시오.
 
 ---
 
@@ -156,7 +156,9 @@ export HF_TOKEN="hf_your_token_here"
 gcloud services enable compute.googleapis.com container.googleapis.com \
   sqladmin.googleapis.com storage.googleapis.com iam.googleapis.com \
   iamcredentials.googleapis.com aiplatform.googleapis.com \
-  identitytoolkit.googleapis.com firebase.googleapis.com --project=$GCP_PROJECT
+  identitytoolkit.googleapis.com firebase.googleapis.com \
+  monitoring.googleapis.com modelarmor.googleapis.com dlp.googleapis.com \
+  --project=$GCP_PROJECT
 
 # 3. 인프라 프로비저닝 및 매니페스트 원스톱 배포
 make deploy
@@ -170,31 +172,33 @@ make clean
 ```
 
 ### 7.3 단계별 매니페스트 수동 배포
-매니페스트는 의존성 순서에 따라 번호별 폴더로 정렬되어 있습니다.
+매니페스트는 Git 추적 파일을 직접 수정하지 않고 `.build/` 디렉터리에 렌더링한 뒤 의존성 순서대로 배포합니다.
 ```bash
-# 0. 환경변수 치환 및 백엔드 인증 시크릿 생성
-make update-manifests
+# 0. .build/에 플레이스홀더 렌더링 및 런타임 시크릿 생성
+make render-manifests
 make setup-secrets
 
 # 1. 기본 CRD 및 컨트롤러 설치
-kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-controller.yaml
-kubectl apply -f manifests/00-setup/gie-install.yaml
-kubectl apply -f manifests/00-setup/agent-router.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-config.yaml
-kubectl apply -f manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/envoy-gateway-crds.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/agent-router-crds.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-controller.yaml
+kubectl apply -f .build/manifests/00-setup/gie-install.yaml
+kubectl apply -f .build/manifests/00-setup/agent-router.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-config.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
 kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=180s
 kubectl rollout status deployment/ai-gateway-controller -n default --timeout=180s
 
 # 2. 게이트웨이 및 워크로드 순차 배포
-kubectl apply -k manifests/01-gateway
-kubectl apply -k manifests/02-security
-kubectl apply -k manifests/03-vllm
-kubectl apply -k manifests/04-inference-pool
-kubectl apply -k manifests/05-routing
-kubectl apply -k manifests/06-traffic-policy
-kubectl apply -k manifests/07-observability
-kubectl apply -k manifests/08-model-armor
+#    (HTTPS/TLS 종단 적용 시 `routing`에 `gateway-tls-cert` 시크릿 생성 후 `.build/manifests/01-gateway-tls` 적용)
+kubectl apply -k .build/manifests/01-gateway
+kubectl apply -k .build/manifests/02-security
+kubectl apply -k .build/manifests/03-vllm
+kubectl apply -k .build/manifests/04-inference-pool
+kubectl apply -k .build/manifests/05-routing
+kubectl apply -k .build/manifests/06-traffic-policy
+kubectl apply -k .build/manifests/07-observability
+kubectl apply -k .build/manifests/08-model-armor
 ```
 
 상세한 시나리오별 검증 방법은 [수동 테스트 가이드](tests/manual-test-guide.kr.md)를 참고하십시오.

@@ -26,6 +26,8 @@ flowchart TD
         GC -->|"Deploys Envoy proxy pods"| GW
         SP["SecurityPolicy<br/>(agent-router-jwt)<br/>(Default: Corporate JWT Validation)"]:::entry
         SP -->|"Attaches global gateway policy"| GW
+        MA["EnvoyExtensionPolicy<br/>(model-armor-guardrail-policy)<br/>(ext_proc: Model Armor + Cloud DLP)"]:::entry
+        MA -->|"Inspects LLM POST requests & responses"| GW
     end
 
     subgraph RouteLayer["3. Intelligent Routing Layer (L7 & Model-Based Dispatching)"]
@@ -60,6 +62,7 @@ flowchart TD
 | **`EnvoyProxy`** | **Construction Spec**: Specifies Envoy data-plane pod CPU/memory requests, replicas, log level, and external LoadBalancer options. | `routing/envoy-custom-proxy` | [`manifests/01-gateway/envoy-proxy.yaml`](../manifests/01-gateway/envoy-proxy.yaml) |
 | **`Gateway`** | **Building Main Entrance**: External entry point listening on port 8080 and provisioned with a GCP external LoadBalancer IP. | `routing/envoy-ai-gateway`<br/>(External IP: `<GATEWAY_IP>`) | [`manifests/01-gateway/gateway.yaml`](../manifests/01-gateway/gateway.yaml) |
 | **`SecurityPolicy`** | **Security Checkpoint**: Attached to the Gateway or Route to execute JWT verification, API key authentication, and tenant header injection. | `routing/agent-router-jwt`<br/>`routing/partner-apikey` | [`manifests/02-security/security-policy.yaml`](../manifests/02-security/security-policy.yaml)<br/>[`manifests/05-routing/partner-route.yaml`](../manifests/05-routing/partner-route.yaml) |
+| **`EnvoyExtensionPolicy`** | **AI Guardrail Checkpoint**: Invokes `model-armor-extproc` over gRPC (`:9002`) for Prompt Injection blocking and Cloud DLP PII redaction on LLM endpoints (passing through `/authtest` and non-POST routes). | `routing/model-armor-guardrail-policy` | [`manifests/08-model-armor/envoy-extension-policy.yaml`](../manifests/08-model-armor/envoy-extension-policy.yaml)<br/>[`manifests/08-model-armor/app/server.py`](../manifests/08-model-armor/app/server.py) |
 | **`HTTPRoute`** | **Standard Signpost**: Routes traffic based on standard URL paths (`/authtest`) or headers to regular Kubernetes Services. | `routing/authtest` | [`manifests/05-routing/echo-route.yaml`](../manifests/05-routing/echo-route.yaml) |
 | **`AIGatewayRoute`** | **AI-Aware Router**: Buffers and parses the JSON request body, reads the `model` field (`gemini-2.5-flash`, `gemma-rr`), and dispatches to the optimal AI backend. | `routing/envoy-ai-gw-router`<br/>`routing/partner-router` | [`manifests/05-routing/ai-gateway-route.yaml`](../manifests/05-routing/ai-gateway-route.yaml)<br/>[`manifests/05-routing/partner-route.yaml`](../manifests/05-routing/partner-route.yaml) |
 | **`AIServiceBackend`** | **AI Backend Interface**: Declares target backend protocol schemas (OpenAI, GCPVertexAI, GCPAnthropic) and handles protocol translation. | `routing/vertex-ai-backend`<br/>`routing/vertex-ai-claude-backend`<br/>`routing/vllm-rr-backend`<br/>`routing/partner-vllm-backend` | [`manifests/05-routing/ai-gateway-route.yaml`](../manifests/05-routing/ai-gateway-route.yaml)<br/>[`manifests/05-routing/partner-route.yaml`](../manifests/05-routing/partner-route.yaml) |

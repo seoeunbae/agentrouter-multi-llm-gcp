@@ -16,17 +16,51 @@ spec:
       serviceAccountName: phoenix-ksa
       containers:
         - name: phoenix
-          image: arizephoenix/phoenix:latest
+          image: arizephoenix/phoenix:version-22.1.0
           ports:
             - containerPort: 6006
             - containerPort: 4317
           env:
             - name: PHOENIX_SQL_DATABASE_URL
-              value: "postgresql://phoenix:phoenix_password@127.0.0.1:5432/phoenix"
+              valueFrom:
+                secretKeyRef:
+                  name: phoenix-db-secret
+                  key: database-url
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 6006
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 6006
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "2Gi"
         - name: cloud-sql-proxy
-          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.1.0
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1
           args:
             - "--port=5432"
+            - "--structured-logs"
             - "SQL_CONNECTION_NAME_PLACEHOLDER"
           securityContext:
             runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"

@@ -5,4 +5,3 @@ resources:
   - serviceaccount.yaml
   - phoenix-deployment.yaml
   - phoenix-service.yaml
-  - otel-collector.yaml

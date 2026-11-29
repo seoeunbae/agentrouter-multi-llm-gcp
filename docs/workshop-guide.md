@@ -99,32 +99,32 @@ cd ..
 
 Manifests are organized into numbered directories by dependency order.
 
-### 4.1 Substitute Manifest Placeholders & Hugging Face Token
-Export your Hugging Face token and substitute all Terraform output placeholders across the manifests:
+### 4.1 Render Manifests into `.build/` & Prepare Runtime Secrets
+Export your Hugging Face token and render all Terraform output placeholders into the untracked `.build/` directory (tracked files in Git are never mutated in place):
 ```bash
 export HF_TOKEN="hf_your_token_here"
 
-# Automatically substitute Terraform outputs and HF_TOKEN
-make update-manifests
+# Render manifests with Terraform outputs into .build/
+make render-manifests
 ```
 
-### 4.2 Create Secret for Vertex AI Backend Delegation
-Create the `vertex-ai-sa-key` secret referenced by `BackendSecurityPolicy` so the gateway can authenticate to Google Cloud Vertex AI on behalf of clients:
+### 4.2 Create Runtime Secrets Imperatively
+Create runtime Secrets (`hf-token`, `phoenix-db-secret`, `keyissuer-admin-token`, and initial `partner-api-keys`) without committing credentials to Git. Vertex AI backends authenticate via keyless GKE Workload Identity (`BackendSecurityPolicy` `v1beta1`):
 ```bash
 make setup-secrets
 ```
-*(This creates the `routing` namespace, generates a JSON key for `envoy-ai-workload-sa`, and stores it in K8s Secret `vertex-ai-sa-key`.)*
+*(Idempotent: existing secrets are preserved so dynamically issued partner keys are never overwritten on re-runs.)*
 
 ### 4.3 Install Base CRDs & Core Controllers
 Because the Envoy Gateway and AI Gateway CRDs are large, apply them with `--server-side`. Then deploy the Envoy Gateway controller, GIE controller, and Agent Router controller, restart Envoy Gateway to reload its custom config, and wait for them to become ready:
 ```bash
-kubectl apply --server-side -f manifests/00-setup/envoy-gateway-crds.yaml
-kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-controller.yaml
-kubectl apply -f manifests/00-setup/gie-install.yaml
-kubectl apply -f manifests/00-setup/agent-router.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-config.yaml
-kubectl apply -f manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/envoy-gateway-crds.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/agent-router-crds.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-controller.yaml
+kubectl apply -f .build/manifests/00-setup/gie-install.yaml
+kubectl apply -f .build/manifests/00-setup/agent-router.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-config.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
 
 # Restart controller to load custom config and wait for readiness
 kubectl rollout restart deployment/envoy-gateway -n envoy-gateway-system
@@ -132,36 +132,40 @@ kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeou
 kubectl rollout status deployment/ai-gateway-controller -n default --timeout=180s
 ```
 
-### 4.4 Deploy Manifests 01 through 07
+### 4.4 Deploy Manifests 01 through 08
 ```bash
 # 1. Gateway and Envoy proxy configuration
-kubectl apply -k manifests/01-gateway
+kubectl apply -k .build/manifests/01-gateway
 
-# 2. Global security policy and partner key issuer
-kubectl apply -k manifests/02-security
+# 2. Global security policy and authenticated partner key issuer
+kubectl apply -k .build/manifests/02-security
 
 # 3. vLLM GPU serving engine (includes model weight loader job)
-kubectl apply -k manifests/03-vllm
+kubectl apply -k .build/manifests/03-vllm
 kubectl wait --for=condition=complete job/hf-weight-loader -n vllm --timeout=600s
 kubectl rollout restart deployment/vllm-server -n vllm
 
-# 4. GIE InferencePool and llm-d-router EPP (includes cross-namespace ReferenceGrant)
-kubectl apply -k manifests/04-inference-pool
+# 4. GIE InferencePool and EPP (includes cross-namespace ReferenceGrant)
+kubectl apply -k .build/manifests/04-inference-pool
 
 # 5. Intelligent model routing and echo test server
-kubectl apply -k manifests/05-routing
+kubectl apply -k .build/manifests/05-routing
 
 # 6. Redis and token quota/rate-limit policies
-kubectl apply -k manifests/06-traffic-policy
+kubectl apply -k .build/manifests/06-traffic-policy
 
 # 7. Arize Phoenix, PodMonitoring, and Cloud Monitoring Dashboard
-kubectl apply -k manifests/07-observability
+kubectl apply -k .build/manifests/07-observability
 
 # Create custom vLLM Cloud Monitoring dashboard (idempotent)
 if ! gcloud monitoring dashboards list --project="$GCP_PROJECT" --filter="displayName:'vLLM Model Server Monitoring'" --format="value(name)" | grep -q .; then
   gcloud monitoring dashboards create --project="$GCP_PROJECT" \
     --config-from-file=manifests/07-observability/dashboards/vllm-dashboard.json
 fi
+
+# 8. Google Cloud Model Armor & Cloud DLP ext_proc guardrails
+kubectl apply -k .build/manifests/08-model-armor
+kubectl rollout status deployment/model-armor-extproc -n routing --timeout=180s
 ```
 
 ### 4.5 Verify Deployment Status

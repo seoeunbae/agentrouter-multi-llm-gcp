@@ -2,7 +2,7 @@
 # 08. Google Cloud Model Armor & Sensitive Data Protection (Cloud DLP)
 # ============================================================================
 
-# 0. Random suffix for Model Armor & SDP templates (decoupled from gcs.tf)
+# 0. Random suffix for Model Armor & SDP templates (decoupled from storage.tf)
 resource "random_id" "model_armor_suffix" {
   byte_length = 4
 }
@@ -20,34 +20,63 @@ resource "google_project_service" "dlp_api" {
   disable_on_destroy = false
 }
 
-# 2. Grant Model Armor & Cloud DLP IAM Roles to GKE Workload Identity SA
-#    (Uses deterministic SA email so it works even when envoy-ai-workload-sa already exists)
-locals {
-  workload_sa_email = "envoy-ai-workload-sa@${var.project_id}.iam.gserviceaccount.com"
+# 2. Dedicated Least-Privilege SA & Workload Identity Binding for model-armor-extproc
+resource "google_service_account" "model_armor_sa" {
+  account_id   = "envoy-ai-model-armor-sa"
+  display_name = "Model Armor ExtProc Guardrail SA"
+}
+
+resource "google_service_account_iam_binding" "model_armor_wi" {
+  service_account_id = google_service_account.model_armor_sa.name
+  role               = "roles/iam.workloadIdentityUser"
+
+  members = [
+    "serviceAccount:${var.project_id}.svc.id.goog[routing/model-armor-ksa]",
+  ]
 }
 
 resource "google_project_iam_member" "model_armor_user" {
   project = var.project_id
-  role    = "roles/modelarmor.admin"
-  member  = "serviceAccount:${local.workload_sa_email}"
+  role    = "roles/modelarmor.user"
+  member  = "serviceAccount:${google_service_account.model_armor_sa.email}"
 
-  depends_on = [google_project_service.model_armor_api]
+  depends_on = [
+    google_project_service.model_armor_api,
+    google_service_account.model_armor_sa,
+  ]
 }
 
 resource "google_project_iam_member" "dlp_user" {
   project = var.project_id
   role    = "roles/dlp.user"
-  member  = "serviceAccount:${local.workload_sa_email}"
+  member  = "serviceAccount:${google_service_account.model_armor_sa.email}"
 
-  depends_on = [google_project_service.dlp_api]
+  depends_on = [
+    google_project_service.dlp_api,
+    google_service_account.model_armor_sa,
+  ]
 }
 
-resource "google_project_iam_member" "dlp_templates_reader" {
+resource "google_project_iam_member" "dlp_inspect_templates_reader" {
   project = var.project_id
   role    = "roles/dlp.inspectTemplatesReader"
-  member  = "serviceAccount:${local.workload_sa_email}"
+  member  = "serviceAccount:${google_service_account.model_armor_sa.email}"
 
-  depends_on = [google_project_service.dlp_api]
+  depends_on = [
+    google_project_service.dlp_api,
+    google_service_account.model_armor_sa,
+  ]
+}
+
+resource "google_project_iam_member" "dlp_deid_templates_reader" {
+  project = var.project_id
+  role    = "roles/dlp.deidentifyTemplatesReader"
+  member  = "serviceAccount:${google_service_account.model_armor_sa.email}"
+
+  depends_on = [
+    google_project_service.dlp_api,
+    google_service_account.model_armor_sa,
+  ]
 }
 
 # 3. Sensitive Data Protection (Cloud DLP) Inspect Template
@@ -87,7 +116,7 @@ resource "google_data_loss_prevention_inspect_template" "ai_guardrail_inspect" {
 }
 
 # 4. Sensitive Data Protection (Cloud DLP) De-identification Template
-#    Replaces detected PII with [REDACTED:<INFO_TYPE>] before sending to LLM
+#    Replaces detected PII with [INFO_TYPE] before sending to LLM
 resource "google_data_loss_prevention_deidentify_template" "ai_guardrail_deid" {
   parent       = "projects/${var.project_id}/locations/${var.model_armor_location}"
   template_id  = "agentrouter-sdp-deid-${random_id.model_armor_suffix.hex}"
@@ -107,7 +136,7 @@ resource "google_data_loss_prevention_deidentify_template" "ai_guardrail_deid" {
   depends_on = [google_project_service.dlp_api]
 }
 
-# 5. Google Cloud Model Armor Template (REST API Provisioning for google ~> 5.0 compatibility)
+# 5. Google Cloud Model Armor Template (REST API Provisioning for google ~> 5.x compatibility)
 #    Configures:
 #    - Prompt Injection & Jailbreak Detection (LOW_AND_ABOVE)
 #    - Responsible AI (Hate Speech, Harassment, Dangerous, Sexually Explicit)
@@ -163,7 +192,8 @@ resource "null_resource" "model_armor_template" {
   }
 
   provisioner "local-exec" {
-    command = <<-EOT
+    interpreter = ["/bin/bash", "-euo", "pipefail", "-c"]
+    command     = <<-EOT
       TOKEN=$(gcloud auth print-access-token)
       API_URL="https://modelarmor.${self.triggers.location}.rep.googleapis.com/v1/projects/${self.triggers.project_id}/locations/${self.triggers.location}/templates"
 
@@ -173,13 +203,13 @@ resource "null_resource" "model_armor_template" {
         "$API_URL/${self.triggers.template_id}")
 
       if [ "$STATUS" = "200" ]; then
-        curl -sS -X PATCH \
+        curl --fail-with-body -sS -X PATCH \
           -H "Authorization: Bearer $TOKEN" \
           -H "Content-Type: application/json" \
           -d '${self.triggers.payload}' \
           "$API_URL/${self.triggers.template_id}?updateMask=filterConfig"
       else
-        curl -sS -X POST \
+        curl --fail-with-body -sS -X POST \
           -H "Authorization: Bearer $TOKEN" \
           -H "Content-Type: application/json" \
           -d '${self.triggers.payload}' \
@@ -189,8 +219,9 @@ resource "null_resource" "model_armor_template" {
   }
 
   provisioner "local-exec" {
-    when    = destroy
-    command = <<-EOT
+    when        = destroy
+    interpreter = ["/bin/bash", "-euo", "pipefail", "-c"]
+    command     = <<-EOT
       TOKEN=$(gcloud auth print-access-token 2>/dev/null || true)
       if [ -n "$TOKEN" ]; then
         curl -sS -X DELETE \

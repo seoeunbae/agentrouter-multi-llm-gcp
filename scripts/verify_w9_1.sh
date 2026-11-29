@@ -1,15 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-GW="${GATEWAY_URL:-http://$(kubectl get gateway envoy-ai-gateway -n routing -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || echo 35.198.228.226):8080}"
+if [ -z "${GATEWAY_URL:-}" ]; then
+  GW_IP=$(kubectl get gateway envoy-ai-gateway -n routing -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
+  if [ -z "$GW_IP" ]; then
+    echo "ERROR: Could not discover Gateway IP; set GATEWAY_URL (e.g. http://<GATEWAY_IP>:8080)." >&2
+    exit 1
+  fi
+  GW="http://${GW_IP}:8080"
+else
+  GW="${GATEWAY_URL}"
+fi
+
+GW_SVC=$(kubectl get svc -n envoy-gateway-system \
+  -l gateway.envoyproxy.io/owning-gateway-name=envoy-ai-gateway \
+  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+if [ -z "$GW_SVC" ]; then
+  echo "ERROR: Could not discover Envoy Gateway internal service in envoy-gateway-system." >&2
+  exit 1
+fi
+
 PH=partner.agent-router.internal
 
 echo "=== Generating GCIP Token for alice (department: platform) ==="
 GT=$(./scripts/gcip-token.sh alice platform)
 
 echo "=== Generating SA Token via impersonation ==="
-PROJECT="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || echo '<YOUR_PROJECT_ID>')}"
-SA="${SA_EMAIL:-$(gcloud iam service-accounts list --project="${PROJECT}" --filter="name:firebase-adminsdk" --format="value(email)" 2>/dev/null | head -n1)}"
+PROJECT="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
+if [ -z "$PROJECT" ]; then
+  echo "ERROR: Set GCP_PROJECT or configure gcloud default project." >&2
+  exit 1
+fi
+SA="${SA_EMAIL:-envoy-ai-benchmark-sa@${PROJECT}.iam.gserviceaccount.com}"
 ST=$(gcloud auth print-identity-token \
   --impersonate-service-account="${SA}" \
   --audiences=https://agent-router.internal --include-email)
@@ -35,17 +57,16 @@ echo "$E2_RESP"
 echo "--- E3: Internal Workload (Metadata ID Token via in-cluster pod) ---"
 E3_OUT=$(kubectl run e3-probe --namespace=vllm --rm -i --restart=Never \
   --image=curlimages/curl:8.10.1 \
-  --overrides='{"spec":{"serviceAccountName":"envoy-ai-ksa"}}' -- sh -c '
-T=$(curl -s -H "Metadata-Flavor: Google" "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://agent-router.internal")
+  --overrides='{"spec":{"serviceAccountName":"vllm-server-ksa"}}' -- sh -c "
+T=\$(curl -s -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://agent-router.internal')
 curl -sS -i -X POST \
-  http://envoy-routing-envoy-ai-gateway-add85b85.envoy-gateway-system.svc.cluster.local:8080/v1/chat/completions \
-  -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
-  -d "{\"model\":\"gemma-rr\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
-')
+  'http://${GW_SVC}.envoy-gateway-system.svc.cluster.local:8080/v1/chat/completions' \
+  -H \"Authorization: Bearer \$T\" -H 'Content-Type: application/json' \
+  -d '{\"model\":\"gemma-rr\",\"max_tokens\":8,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}'
+")
 echo "$E3_OUT"
 
 echo "--- E5: Employee GCIP Token with Spoofed Header (x-tenant-id: admin) ---"
-# Ensure echo server is available to inspect received headers
 kubectl apply -f manifests/05-routing/echo-route.yaml
 kubectl rollout status deploy/echo-server -n routing --timeout=120s
 
