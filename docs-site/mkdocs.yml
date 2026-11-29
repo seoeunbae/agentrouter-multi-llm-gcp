@@ -2,7 +2,7 @@
 # MkDocs configuration with Material theme
 
 site_name: Agentrouter Multi-LLM GCP
-site_url: https://seoeunbae.github.io/agentrouter-multi-llm-gcp
+site_url: https://seoeunbae.github.io/agentrouter-multi-llm-gcp/
 site_author: seoeunbae
 site_description: >-
   Enterprise Multi-LLM Serving Platform combining Agentrouter (Envoy AI Gateway),
@@ -79,6 +79,7 @@ plugins:
             Quickstart & Deployment: 빠른 시작 및 배포
             Customer Workshop Guide: 고객 워크숍 가이드
             Architecture & Design: 아키텍처 & 설계
+            Reference Architectures: 레퍼런스 아키텍처
             Gateway & Resource Hierarchy: 게이트웨이 및 리소스 계층 구조
             End-to-End Request Flow: 엔드투엔드 요청 처리 흐름
             Project Specification: 프로젝트 설계 명세
@@ -144,6 +145,7 @@ nav:
     - Quickstart & Deployment: getting-started/quickstart.md
     - Customer Workshop Guide: getting-started/workshop-guide.md
   - Architecture & Design:
+    - Reference Architectures: architecture/reference-architectures.md
     - Gateway & Resource Hierarchy: architecture/gateway-resources.md
     - End-to-End Request Flow: architecture/request-flow.md
     - Project Specification: architecture/project-spec.md
@@ -152,14 +154,9 @@ nav:
     - Claude Code & Vertex AI Compatibility: operations/claude-code-compatibility.md
 
 # Extra
+# Note: `extra.alternate` is intentionally omitted so `mkdocs-static-i18n`
+# generates relative language switcher links compatible with `mike` version prefixes (/latest/, /v1.0/).
 extra:
-  alternate:
-    - name: English
-      link: /agentrouter-multi-llm-gcp/
-      lang: en
-    - name: 한국어
-      link: /agentrouter-multi-llm-gcp/ko/
-      lang: ko
   version:
     provider: mike
   social:

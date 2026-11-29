@@ -17,7 +17,10 @@ Google Kubernetes Engine(GKE) 환경에서 [Agentrouter (formerly Envoy AI Gatew
 - **트래픽 제어 계층**: Redis 기반 분산 카운터를 활용해 토큰 단위 속도 제한(`BackendTrafficPolicy`)과 파트너별 토큰 예산 격리(`QuotaPolicy`)를 동시에 집행합니다.
 - **관측성 계층**: [Arize Phoenix](https://github.com/Arize-ai/phoenix)를 Cloud SQL 백엔드와 연동하여 OTLP 트레이스를 영구 적재한 뒤 Google Cloud Monitoring으로 GPU 및 접두사 캐시 지표를 실시간 수집합니다.
 
+![Reference Architecture: AgentRouter Multi-LLM on GCP](design/assets/ref-arch-agentrouter-multi-llm.png)
+
 상세 아키텍처 및 컴포넌트 흐름은 다음 문서를 참고하십시오.
+- [레퍼런스 아키텍처 (GKE AgentRouter 및 확장 패턴)](design/reference-architectures.kr.md)
 - [리소스 구조 및 계층 다이어그램](design/gateway-architecture-diagram.kr.md)
 - [시나리오별 엔드투엔드 요청 처리 시퀀스](design/architecture-request-flow.kr.md)
 
