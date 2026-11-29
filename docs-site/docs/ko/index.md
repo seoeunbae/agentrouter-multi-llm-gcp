@@ -56,8 +56,11 @@ Google Kubernetes Engine(GKE) 환경에서 **[Agentrouter (formerly Envoy AI Gat
 - **트래픽 제어 계층**: Redis 기반 분산 카운터를 활용해 토큰 단위 속도 제한(`BackendTrafficPolicy`)과 파트너별 토큰 예산 격리(`QuotaPolicy`)를 동시에 집행합니다.
 - **관측성 계층**: [Arize Phoenix](https://github.com/Arize-ai/phoenix)를 Cloud SQL 백엔드와 연동하여 OTLP 트레이스를 영구 적재한 뒤 Google Cloud Monitoring으로 GPU 및 접두사 캐시 지표를 실시간 수집합니다.
 
+![Reference Architecture: AgentRouter Multi-LLM on GCP](../assets/ref-arch-agentrouter-multi-llm.png)
+
 상세 아키텍처 및 컴포넌트 흐름은 다음 문서를 참고하십시오.
 
+- [레퍼런스 아키텍처 (GKE AgentRouter 및 확장 패턴)](architecture/reference-architectures.md)
 - [게이트웨이 및 리소스 계층 구조 다이어그램](architecture/gateway-resources.md)
 - [시나리오별 엔드투엔드 요청 처리 시퀀스](architecture/request-flow.md)
 - [프로젝트 설계 명세 및 기능 인벤토리](architecture/project-spec.md)
@@ -134,6 +137,30 @@ GKE Standard 환경에서 NVIDIA L4 GPU 2대, vLLM `v0.29.0`(`google/gemma-2-2b-
 - **접두사 스코어러 순이득**: 일반 대기열 분산(`gemma-epp-noprefix`, `0.251s`) 대비 접두사 스코어러 적용 시 지연시간이 **44.6% 단축**(`0.112s` 단축)되었습니다.
 - **캐시 편중 방지 및 적중량 확대**: 순수 라운드로빈(`gemma-rr`)은 특정 파드에만 캐시 적중이 쏠리고 다른 파드는 0건을 기록하여 꼬리 지연시간(`Eval P99: 1.877s`)이 치솟았습니다. 반면 `gemma-epp`는 두 파드 모두 `49.8%` 수준으로 고르게 캐시를 분산 적중시켜 총 25,184 토큰(순수 라운드로빈 대비 **2.38배**)을 적중시켰습니다.
 - **보안 필터 무영향 검증**: Gateway 레벨에서 JWT 서명 검증 필터가 동작함에도 불구하고 `gemma-epp`의 Eval P50은 `0.139s`로 인증 도입 전 기준선(`0.148s`) 대비 성능 저하가 없었습니다.
+
+### 5.3 Google Cloud Model Armor (`08-model-armor`) 적용 전·후 E2E 지연시간 비교 (시뮬레이션)
+
+!!! warning "시뮬레이션 수치 안내"
+    아래 수치는 `make benchmark-model-armor`(`--mode=local`)의 **로컬 시뮬레이션** 결과입니다.
+    `ext_proc` 처리 로직은 실제 코드(`manifests/08-model-armor/app/server.py`)로 실행했지만, Model Armor API와 vLLM 백엔드 지연시간은 `asia-southeast1` 동일 리전 및 `gemma-epp` Warm Cache 기준선을 가정한 분포(lognormal, seed 고정)에서 샘플링한 참고치입니다. 실측은 `--mode=cluster`로 수집할 수 있습니다.
+
+#### 1) 게이트웨이 E2E 전·후 지연시간 비교 (시뮬레이션, `gemma-epp` Warm Cache 기준, $N=50$)
+
+| 구분 | 시나리오 | P50 (중앙값) | P95 | P99 | 평균 (Mean) | 적용 전(`182.7ms`) 대비 증감 ($\Delta$ P50) | 백엔드 LLM 호출 |
+|---|---|---:|---:|---:|---:|---:|---|
+| **적용 전 (Before)** | 가드레일 OFF (`EnvoyExtensionPolicy` 미적용) | **182.7 ms** *(TTFT 136.6 ms)* | **212.5 ms** | **217.0 ms** | **183.4 ms** | 기준선 (Baseline) | 호출됨 (100%) |
+| **적용 후 (After #1)** | **정상 프롬프트 (`ALLOWED`)** — 요청 + 응답 양방향 검사 (2회) | **287.6 ms** | **324.8 ms** | **338.6 ms** | **290.6 ms** | **+101.6 ms** (+55.6%) | 호출됨 (100%) |
+| **적용 후 (After #2)** | **PII 포함 프롬프트 (`REDACTED_PII`)** — Cloud DLP 마스킹(`BodyMutation`) + 응답 검사 | **310.8 ms** | **350.1 ms** | **362.7 ms** | **313.5 ms** | **+131.0 ms** (+71.7%) | 마스킹 후 호출됨 |
+| **적용 후 (After #3)** | **프롬프트 인젝션 / 탈옥 시도 (`BLOCKED_REQUEST`)** — `ext_proc` 즉시 `HTTP 403` 차단 | **61.2 ms** | **105.5 ms** | **118.8 ms** | **66.3 ms** | **-121.5 ms (-66.5% 단축)** | **호출 차단 (0%)** |
+
+#### 2) Model Armor 단일 API 호출 단계별 소요 시간 (시뮬레이션 샘플링 값, $N=50$)
+
+| 단일 검사 단계 (Component) | 수행 작업 | P50 | P95 | P99 | 평균 (Mean) |
+|---|---|---:|---:|---:|---:|
+| **`:sanitizeUserPrompt` (Clean)** | 프롬프트 인젝션/탈옥 + 악성 URI + RAI + SDP 탐지 | **52.9 ms** | 66.2 ms | 85.6 ms | 54.2 ms |
+| **`:sanitizeUserPrompt` (PII 마스킹)** | 위 탐지 + Cloud DLP 비식별화 변환(`[KOREA_RRN]`, `[EMAIL_ADDRESS]`) | **72.7 ms** | 88.2 ms | 91.7 ms | 73.2 ms |
+| **`:sanitizeUserPrompt` (Jailbreak)** | 프롬프트 인젝션/탈옥 패턴 매칭 (`MATCH_FOUND`) | **58.4 ms** | 67.7 ms | 70.4 ms | 57.3 ms |
+| **`:sanitizeModelResponse` (응답 검사)** | LLM 생성 응답 RAI + SDP 유출 검사 | **46.3 ms** | 63.5 ms | 68.4 ms | 48.3 ms |
 
 ---
 

@@ -17,7 +17,10 @@ This platform provides a unified entry point bridging public cloud managed model
 - **Traffic Policy Layer**: Dual rate limiting and quota management backed by distributed Redis counters (`BackendTrafficPolicy` and `QuotaPolicy`).
 - **Observability Layer**: [Arize Phoenix](https://github.com/Arize-ai/phoenix) persisting OTLP traces into Cloud SQL PostgreSQL, complemented by Google Cloud Monitoring collecting GPU and prefix cache metrics.
 
+![Reference Architecture: AgentRouter Multi-LLM on GCP](design/assets/ref-arch-agentrouter-multi-llm.png)
+
 For detailed architecture diagrams and workflows:
+- [Reference Architectures (GKE AgentRouter & Enterprise Patterns)](design/reference-architectures.md)
 - [Resource Hierarchy & Architecture Diagram](design/gateway-architecture-diagram.md)
 - [End-to-End Request Flow Sequence Diagram](design/architecture-request-flow.md)
 
