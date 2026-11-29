@@ -6,6 +6,7 @@ metadata:
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 600
   template:
     metadata:
       labels:
@@ -18,12 +19,24 @@ spec:
           image: python:3.11-slim
           command:
             - bash
-            - "-c"
+            - -euo
+            - pipefail
+            - -c
             - |
-              pip install --no-cache-dir requests aiohttp kubernetes numpy && cd /app && python -u benchmark.py
+              pip install --no-cache-dir -r /app/requirements.txt
+              cd /app
+              python -u benchmark.py
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
           volumeMounts:
             - name: script-volume
               mountPath: /app
+              readOnly: true
       volumes:
         - name: script-volume
           configMap:

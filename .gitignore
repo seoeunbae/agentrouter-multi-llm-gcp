@@ -4,8 +4,10 @@
 *.tfvars
 *.tfvars.json
 .terraform/
-.terraform.lock.hcl
 tfplan
+
+# Rendered manifests build output
+.build/
 
 # Keys and credentials
 *.key
@@ -24,6 +26,7 @@ bin/
 # Python cache
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
 # OS artifacts
 .DS_Store
@@ -35,6 +38,5 @@ __pycache__/
 .agents/
 AGENTS.md
 
-# Local docs build output
-_book/
-docs/_book/
+# Local virtual environments
+.venv/

@@ -3,3 +3,11 @@ kind: Kustomization
 resources:
   - model-armor-extproc.yaml
   - envoy-extension-policy.yaml
+
+configMapGenerator:
+  - name: model-armor-extproc-code
+    namespace: routing
+    files:
+      - app/ext_proc.proto
+      - app/server.py
+      - app/requirements.txt

@@ -37,24 +37,49 @@ def fetch_id_token():
 
 
 def get_gateway_url(v1):
-    try:
-        svcs = v1.list_namespaced_service(namespace="envoy-gateway-system")
-        for s in svcs.items:
-            if "envoy-routing-envoy-ai-gateway" in s.metadata.name:
-                for p in s.spec.ports:
-                    if p.port == 8080:
-                        url = f"http://{s.metadata.name}.envoy-gateway-system.svc.cluster.local:8080/v1/chat/completions"
-                        print(f"Discovered Gateway endpoint: {url}")
-                        return url
-        for s in svcs.items:
+    env_url = os.environ.get("GATEWAY_URL", "").strip()
+    if env_url:
+        url = f"{env_url.rstrip('/')}/v1/chat/completions"
+        print(f"Using Gateway endpoint from GATEWAY_URL: {url}")
+        return url
+    svcs = v1.list_namespaced_service(namespace="envoy-gateway-system")
+    for s in svcs.items:
+        if "envoy-routing-envoy-ai-gateway" in s.metadata.name:
             for p in s.spec.ports:
                 if p.port == 8080:
                     url = f"http://{s.metadata.name}.envoy-gateway-system.svc.cluster.local:8080/v1/chat/completions"
-                    print(f"Discovered Gateway endpoint (port 8080): {url}")
+                    print(f"Discovered Gateway endpoint: {url}")
                     return url
-    except Exception as e:
-        print(f"Gateway service discovery notice: {e}")
-    return "http://envoy-routing-envoy-ai-gateway-add85b85.envoy-gateway-system.svc.cluster.local:8080/v1/chat/completions"
+    for s in svcs.items:
+        for p in s.spec.ports:
+            if p.port == 8080:
+                url = f"http://{s.metadata.name}.envoy-gateway-system.svc.cluster.local:8080/v1/chat/completions"
+                print(f"Discovered Gateway endpoint (port 8080): {url}")
+                return url
+    raise RuntimeError(
+        "Could not discover Envoy Gateway service in namespace 'envoy-gateway-system'. "
+        "Set GATEWAY_URL or verify manifests/01-gateway is deployed."
+    )
+
+
+def warn_if_model_armor_buffered():
+    """Warn if Model Armor buffered ext_proc is enabled, as response buffering skews TTFT."""
+    try:
+        custom_api = client.CustomObjectsApi()
+        custom_api.get_namespaced_custom_object(
+            group="gateway.envoyproxy.io",
+            version="v1alpha1",
+            namespace="routing",
+            plural="envoyextensionpolicies",
+            name="model-armor-guardrail-policy",
+        )
+        print(
+            "WARNING: EnvoyExtensionPolicy 'model-armor-guardrail-policy' is active with "
+            "response.body=Buffered. Streaming TTFT measurements will include full response "
+            "buffering + Model Armor latency. Disable step 08 temporarily for pure vLLM TTFT."
+        )
+    except Exception:
+        pass
 
 
 def setup_k8s():
@@ -346,6 +371,7 @@ def main():
     print(f"Loaded {len(prompts)} prompts from {PROMPTS_FILE}.")
 
     v1 = setup_k8s()
+    warn_if_model_armor_buffered()
 
     random.shuffle(ARMS)
     print(f"Randomized run order: {ARMS}")

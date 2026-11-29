@@ -4,26 +4,83 @@ metadata:
   name: e2e-benchmark-sa
   namespace: default
   annotations:
-    iam.gke.io/gcp-service-account: GSA_EMAIL_PLACEHOLDER
+    iam.gke.io/gcp-service-account: BENCHMARK_GSA_EMAIL_PLACEHOLDER
 ---
+# Scoped to `vllm` namespace only (resetting vLLM pods to flush prefix cache between arms)
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
-  name: e2e-benchmark-clusterrole
+  name: e2e-benchmark-vllm-role
+  namespace: vllm
 rules:
-- apiGroups: [""]
-  resources: ["pods", "pods/status", "services"]
-  verbs: ["get", "list", "watch", "delete", "deletecollection"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/status"]
+    verbs: ["get", "list", "watch", "delete", "deletecollection"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
+kind: RoleBinding
 metadata:
-  name: e2e-benchmark-clusterrolebinding
+  name: e2e-benchmark-vllm-binding
+  namespace: vllm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: e2e-benchmark-clusterrole
+  kind: Role
+  name: e2e-benchmark-vllm-role
 subjects:
-- kind: ServiceAccount
-  name: e2e-benchmark-sa
-  namespace: default
+  - kind: ServiceAccount
+    name: e2e-benchmark-sa
+    namespace: default
+---
+# Scoped to `routing` namespace only (toggling model-armor-guardrail-policy during benchmark)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: e2e-benchmark-routing-role
+  namespace: routing
+rules:
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["envoyextensionpolicies"]
+    resourceNames: ["model-armor-guardrail-policy"]
+    verbs: ["get", "update", "patch", "delete"]
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["envoyextensionpolicies"]
+    verbs: ["create", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: e2e-benchmark-routing-binding
+  namespace: routing
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: e2e-benchmark-routing-role
+subjects:
+  - kind: ServiceAccount
+    name: e2e-benchmark-sa
+    namespace: default
+---
+# Read-only service discovery in `envoy-gateway-system`
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: e2e-benchmark-gateway-discovery-role
+  namespace: envoy-gateway-system
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: e2e-benchmark-gateway-discovery-binding
+  namespace: envoy-gateway-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: e2e-benchmark-gateway-discovery-role
+subjects:
+  - kind: ServiceAccount
+    name: e2e-benchmark-sa
+    namespace: default

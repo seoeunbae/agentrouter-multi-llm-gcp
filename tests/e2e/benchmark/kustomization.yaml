@@ -5,8 +5,14 @@ resources:
   - rbac.yaml
   - job.yaml
 
+generatorOptions:
+  disableNameSuffixHash: true
+
 configMapGenerator:
   - name: e2e-benchmark-cm
+    namespace: default
     files:
       - benchmark.py
+      - benchmark_model_armor.py
       - prompts.json
+      - requirements.txt

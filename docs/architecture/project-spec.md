@@ -1,13 +1,13 @@
 # Project Specification: Multi-LLM Serving Architecture with Agentrouter
 
 ## 1. Architecture Overview
-- Infrastructure Layer: GCP Project `<YOUR_PROJECT_ID>` (`asia-southeast1`), GKE Standard cluster with Gateway API and GCS FUSE CSI driver enabled. L4 GPU NodePool (2x `g2-standard-8`, spot=true). Cloud SQL PostgreSQL 16. GCS Bucket for model weights.
-- Model Storage & Serving Layer: Model weights loaded from Hugging Face into GCS. vLLM `0.29.0` pods with GCS FUSE mounts (`gke-gcsfuse/volumes: "true"`). Memory contention simulated via VRAM limits, Prefix Caching V1 enabled.
-- Routing & Networking Layer: Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router) `1.1.0`) intercepting external traffic, buffering JSON request bodies to apply L7 routing against the `model` key. Forwarding internal routes to `InferencePool` via `inference.networking.k8s.io/v1`. `llm-d-router` (`0.10.0`) acts as an Envoy ext-proc EPP to rank InferencePool pods dynamically using Prefix Cache scoring. Egress to Vertex AI using GCP credentials for Gemini models and Anthropic Claude models.
-- Security & Multi-Tenancy Layer: 3-tier unified authentication via Envoy Gateway `SecurityPolicy`: GCIP JWT for corporate employees / Cloud Workstation, Google SA ID Tokens for internal microservices, and API Key authentication for external partners with strict model routing isolation.
-- Traffic Policy & Quotas: Redis-backed token rate limiting (`BackendTrafficPolicy`) for LLM inference calls and multi-tenant token quota isolation (`QuotaPolicy`) preventing noisy neighbor resource exhaustion.
-- Observability Layer: [Arize Phoenix](https://github.com/Arize-ai/phoenix) backing to Cloud SQL via Auth Proxy sidecar. OTLP trace gathering from API paths. PodMonitoring targeting vLLM `/metrics` for prefix caches.
-- Validation & Docs: In-cluster load generator pod resetting vLLM caches dynamically across 3 randomized arms. Output feeds into empirical tutorial assets compliant with `AGENTS.md`.
+- **Infrastructure Layer:** GCP Project `<YOUR_PROJECT_ID>` (`asia-southeast1`), GKE Standard cluster with Gateway API and GCS FUSE CSI driver enabled. L4 GPU NodePool (2x `g2-standard-8`, spot=true). Cloud SQL PostgreSQL 16. GCS Bucket for model weights.
+- **Model Storage & Serving Layer:** Model weights loaded from Hugging Face into GCS. vLLM `0.29.0` pods with GCS FUSE mounts (`gke-gcsfuse/volumes: "true"`). Memory contention simulated via VRAM limits, Prefix Caching V1 enabled.
+- **Routing & Networking Layer:** Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router) `1.1.0`) intercepting external traffic, buffering JSON request bodies to apply L7 routing against the `model` key. Forwarding internal routes to `InferencePool` via `inference.networking.k8s.io/v1`. GIE EPP (`epp:v1.5.0`) acts as an Envoy ext-proc Endpoint Picker to rank InferencePool pods dynamically using Prefix Cache scoring. Egress to Vertex AI using keyless GKE Workload Identity (`BackendSecurityPolicy` `v1beta1`) for Gemini and Anthropic Claude models.
+- **Security, IAM & AI Guardrails Layer:** 3-tier unified authentication via Envoy Gateway `SecurityPolicy` (GCIP JWT, Google SA ID Tokens, Partner API Keys with authenticated KeyIssuer), per-workload least-privilege GKE Workload Identity SAs, optional Gateway HTTPS/TLS overlay (`manifests/01-gateway-tls/`), and Google Cloud Model Armor + Cloud DLP (`08-model-armor`) inspecting OpenAI & Anthropic (`/v1/messages`) requests and responses.
+- **Traffic Policy & Quotas:** Redis-backed token rate limiting (`BackendTrafficPolicy`) and multi-tenant token quota isolation (`QuotaPolicy`) covering `claude-sonnet-5`, `gemini-2.5-flash`, `gemma-epp`, and partner `gemma-rr` routes.
+- **Observability Layer:** [Arize Phoenix](https://github.com/Arize-ai/phoenix) (`version-22.1.0`) backing to Cloud SQL via Auth Proxy sidecar (`2.28.1`) with generated Secret credentials. OTLP trace gathering from API paths. PodMonitoring targeting vLLM `/metrics` for prefix caches.
+- **Validation, CI & Docs:** Automated unit test suite (`tests/unit/`), GitHub Actions CI (`ci.yml`) validating Python tests, Kustomize builds, Terraform, Shell scripts, and doc parity, plus in-cluster E2E benchmarks (`benchmark.py`, `benchmark_model_armor.py`).
 
 ---
 
@@ -22,13 +22,14 @@
 | 6 | vLLM Workload | Deploy vLLM `0.29.0` pods referencing GCS FUSE mount. Enable Prefix Caching, configure KV bounds | M2 (Completed) |
 | 7 | Phoenix Tracing Server | Deploy Arize Phoenix tracing UI with Cloud SQL Auth Proxy Sidecar | M3 (Completed) |
 | 8 | K8s GIE & InferencePools | Define InferencePools representing baseline RR vs EPP Ext-proc targets | M3 (Completed) |
-| 9 | llm-d EPP Router | Deploy `llm-d-router` v0.10.0 configured for `prefix-cache` & `queue` scorer | M3 (Completed) |
+| 9 | GIE EPP Router | Deploy `epp:v1.5.0` configured for `prefix-cache-scorer` & `queue-scorer` | M3 (Completed) |
 | 10 | Agent Router Hybrid Mesh | Deploy Envoy AI Gateway (Agent Router `1.1.0`), AIGatewayRoute buffering body and routing to backend arms | M3 (Completed) |
-| 11 | 3-Tier Multi-Authentication | GCIP JWT, Google SA ID Token, and Partner API Key authentication with header spoofing defense | M3 (Completed) |
+| 11 | 3-Tier Multi-Authentication | GCIP JWT, Google SA ID Token, and Partner API Key authentication with header spoofing defense & authenticated KeyIssuer | M3 (Completed) |
 | 12 | Redis Traffic & Quota Policy | Rate limiting (`BackendTrafficPolicy`) and per-tenant quota isolation (`QuotaPolicy`) backed by Redis | M3 (Completed) |
-| 13 | E2E Benchmark Suite | Load generator script, randomized 3 arms, TTFT/cache stat metrics, vLLM cache reset logic | E2E (Completed) |
-| 14 | Teardown Automation | Makefile scripts to create and delete the entire environment predictably | M4 (Completed) |
-| 15 | Bilingual Documentation | Primary English (`*.md`) & Korean (`*.kr.md`) with cross-document navigation | Final (Completed) |
+| 13 | Google Cloud Model Armor & DLP | Step `08-model-armor` Envoy `ext_proc` guardrail supporting OpenAI & Anthropic APIs (JSON & SSE) with Cloud DLP PII masking | M3 (Completed) |
+| 14 | E2E Benchmark & Unit Test Suite | 3-arm routing benchmark, Model Armor latency benchmark, `pytest` unit tests & GitHub Actions CI | E2E (Completed) |
+| 15 | Teardown & Render Automation | Out-of-tree `.build/` manifest renderer (`scripts/render_manifests.py`) & Makefile automation | M4 (Completed) |
+| 16 | Bilingual Docs & GitBook Site | Single-source EN/KO docs synced to GitBook (`docs/`, `.gitbook.yaml`, `scripts/sync_docs.py`) with CI parity checks | Final (Completed) |
 
 ---
 

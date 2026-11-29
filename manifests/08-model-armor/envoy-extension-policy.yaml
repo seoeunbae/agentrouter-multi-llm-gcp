@@ -15,7 +15,9 @@ spec:
           name: model-armor-extproc-svc
           namespace: routing
           port: 9002
-      messageTimeout: 3s
+      # 5s provides safe headroom above the 2.5s Model Armor REST timeout
+      # when inspecting system + user prompts sequentially.
+      messageTimeout: 5s
       failOpen: false
       processingMode:
         request:

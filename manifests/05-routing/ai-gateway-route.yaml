@@ -6,7 +6,7 @@ metadata:
 spec:
   endpoints:
     - fqdn:
-        hostname: asia-southeast1-aiplatform.googleapis.com
+        hostname: GCP_REGION_PLACEHOLDER-aiplatform.googleapis.com
         port: 443
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -21,7 +21,7 @@ spec:
       name: vertex-ai-backend
   validation:
     wellKnownCACertificates: "System"
-    hostname: asia-southeast1-aiplatform.googleapis.com
+    hostname: GCP_REGION_PLACEHOLDER-aiplatform.googleapis.com
 ---
 apiVersion: aigateway.envoyproxy.io/v1beta1
 kind: AIServiceBackend
@@ -36,6 +36,9 @@ spec:
     kind: Backend
     group: gateway.envoyproxy.io
 ---
+# Keyless GKE Workload Identity / ADC authentication (`v1beta1` omits static `credentialsFile`).
+# Bound via `envoy-ai-ksa` -> `envoy-ai-gateway-sa` (`roles/aiplatform.user`).
+# If running outside GKE without ADC, add `credentialsFile.secretRef.name: vertex-ai-sa-key`.
 apiVersion: aigateway.envoyproxy.io/v1beta1
 kind: BackendSecurityPolicy
 metadata:
@@ -49,10 +52,7 @@ spec:
   type: GCPCredentials
   gcpCredentials:
     projectName: PROJECT_ID_PLACEHOLDER
-    region: asia-southeast1
-    credentialsFile:
-      secretRef:
-        name: vertex-ai-sa-key
+    region: GCP_REGION_PLACEHOLDER
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
@@ -107,9 +107,6 @@ spec:
   gcpCredentials:
     projectName: PROJECT_ID_PLACEHOLDER
     region: global
-    credentialsFile:
-      secretRef:
-        name: vertex-ai-sa-key
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend

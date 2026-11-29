@@ -1,0 +1,113 @@
+name: CI Validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Python Unit Tests & Doc Sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install test dependencies
+        run: |
+          pip install -r manifests/08-model-armor/app/requirements.txt
+          pip install pytest==8.3.4
+
+      - name: Run unit tests
+        run: pytest -v tests/unit
+
+      - name: Verify GitBook docs/ matches canonical sources & links
+        run: python3 scripts/sync_docs.py --check
+
+  kustomize-validate:
+    name: Render & Kustomize Manifest Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Render manifests into .build/
+        env:
+          GCP_PROJECT: ci-test-project
+          GCP_REGION: asia-southeast1
+          GCS_BUCKET_NAME: ci-test-bucket
+          SQL_CONNECTION_NAME: ci-test-project:asia-southeast1:ci-db
+          MODEL_ARMOR_LOCATION: asia-southeast1
+          MODEL_ARMOR_TEMPLATE_ID: agentrouter-guardrail-ci
+        run: python3 scripts/render_manifests.py --no-terraform --output-dir .build
+
+      - name: Validate every Kustomize overlay builds cleanly
+        run: |
+          for dir in \
+            .build/manifests/01-gateway \
+            .build/manifests/01-gateway-tls \
+            .build/manifests/02-security \
+            .build/manifests/03-vllm \
+            .build/manifests/04-inference-pool \
+            .build/manifests/05-routing \
+            .build/manifests/06-traffic-policy \
+            .build/manifests/07-observability \
+            .build/manifests/08-model-armor \
+            .build/tests/e2e/benchmark; do
+            echo "Building $dir ..."
+            kubectl kustomize "$dir" > /dev/null
+          done
+
+      - name: Ensure no unresolved placeholders remain in rendered manifests
+        run: |
+          if grep -rn "_PLACEHOLDER" .build/manifests .build/tests/e2e/benchmark \
+            --include='*.yaml' --include='*.yml'; then
+            echo "ERROR: Unresolved placeholder found!" >&2
+            exit 1
+          fi
+
+  terraform-validate:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+
+      - name: Terraform fmt check
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init & validate
+        working-directory: terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  shellcheck:
+    name: Shell Script Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Run shellcheck on scripts/*.sh
+        run: shellcheck -S warning scripts/*.sh

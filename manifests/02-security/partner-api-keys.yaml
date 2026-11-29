@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: partner-api-keys
-  namespace: routing
-type: Opaque
-stringData:
-  acme-corp: pk-acme-demo-001
-  globex: pk-globex-demo-002

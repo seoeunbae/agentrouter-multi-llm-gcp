@@ -1,13 +1,13 @@
 # 프로젝트 설계 명세: Agentrouter 기반 멀티 LLM 서빙 아키텍처
 
 ## 1. 아키텍처 개요
-- 인프라 계층: GCP 프로젝트 `<YOUR_PROJECT_ID>`(리전 `asia-southeast1`), Gateway API 및 Cloud Storage FUSE CSI 드라이버가 활성화된 GKE Standard 클러스터. 2대의 NVIDIA L4 GPU Spot 노드풀(`g2-standard-8`). Cloud SQL PostgreSQL 16 인스턴스. 모델 가중치 보관용 Cloud Storage 버킷.
-- 모델 저장 및 서빙 계층: Hugging Face에서 내려받은 가중치를 Cloud Storage에 저장한 뒤 Cloud Storage FUSE 마운트(`gke-gcsfuse/volumes: "true"`)로 vLLM `0.29.0` 파드에 전달합니다. VRAM 한계 설정을 거쳐 메모리 경합을 모사하고 PagedAttention V1 접두사 캐싱(Prefix Caching)을 활성화합니다.
-- 지능형 라우팅 및 네트워크 계층: Envoy AI Gateway([Agentrouter](https://github.com/theagentrouter/agent-router) `1.1.0`)가 외부 트래픽을 수신하여 JSON 요청 본문을 버퍼링한 뒤 `model` 키를 기준으로 L7 라우팅을 수행합니다. 내부 라우트는 `inference.networking.k8s.io/v1` 규격의 `InferencePool`로 전달합니다. `llm-d-router`(`0.10.0`)가 Envoy ext-proc EPP로 동작하여 접두사 캐시 점수를 바탕으로 파드를 동적 순위화합니다. Gemini 및 Claude 모델은 GCP 자격증명으로 Vertex AI를 호출합니다.
-- 다계층 보안 및 멀티테넌시 계층: Envoy Gateway `SecurityPolicy` 기반의 3대 다중 인증을 단일 처리합니다. 사내 임직원 및 Cloud Workstation은 GCIP JWT, 내부 마이크로서비스는 Google SA ID 토큰, 외부 파트너는 전용 API Key 인증을 적용하고 모델 라우팅을 엄격히 격리합니다.
-- 트래픽 정책 및 쿼터 계층: Redis 분산 카운터 기반의 토큰 속도 제한(`BackendTrafficPolicy`)과 테넌트별 토큰 예산 격리(`QuotaPolicy`)를 적용해 특정 테넌트의 자원 고갈을 방어합니다.
-- 관측성 계층: Auth Proxy 사이드카로 Cloud SQL에 연결된 [Arize Phoenix](https://github.com/Arize-ai/phoenix)가 API 경로의 OTLP 트레이스를 영구 적재합니다. PodMonitoring으로 vLLM `/metrics`의 접두사 캐시 지표를 실시간 수집합니다.
-- 검증 및 문서화: 클러스터 내부 벤치마크 파드가 3개 라우팅 대상을 무작위 순서로 부하 테스트하고 vLLM 캐시를 동적 초기화합니다. 수집된 결과는 `AGENTS.md` 지침을 준수하는 실증 튜토리얼 문서에 반영됩니다.
+- **인프라 계층:** GCP 프로젝트 `<YOUR_PROJECT_ID>`(리전 `asia-southeast1`), Gateway API 및 Cloud Storage FUSE CSI 드라이버가 활성화된 GKE Standard 클러스터. 2대의 NVIDIA L4 GPU Spot 노드풀(`g2-standard-8`). Cloud SQL PostgreSQL 16 인스턴스. 모델 가중치 보관용 Cloud Storage 버킷.
+- **모델 저장 및 서빙 계층:** Hugging Face에서 내려받은 가중치를 Cloud Storage에 저장한 뒤 Cloud Storage FUSE 마운트(`gke-gcsfuse/volumes: "true"`)로 vLLM `0.29.0` 파드에 전달합니다. VRAM 한계 설정을 거쳐 메모리 경합을 모사하고 PagedAttention V1 접두사 캐싱(Prefix Caching)을 활성화합니다.
+- **지능형 라우팅 및 네트워크 계층:** Envoy AI Gateway([Agentrouter](https://github.com/theagentrouter/agent-router) `1.1.0`)가 외부 트래픽을 수신하여 JSON 요청 본문을 버퍼링한 뒤 `model` 키를 기준으로 L7 라우팅을 수행합니다. 내부 라우트는 `inference.networking.k8s.io/v1` 규격의 `InferencePool`로 전달하며, GIE EPP(`epp:v1.5.0`)가 접두사 캐시 점수를 바탕으로 파드를 동적 순위화합니다. Gemini 및 Claude 모델은 정적 키 없이 GKE Workload Identity(`BackendSecurityPolicy` `v1beta1`)로 Vertex AI를 호출합니다.
+- **다계층 보안 · 최소 권한 IAM · AI 가드레일 계층:** Envoy Gateway `SecurityPolicy` 기반의 3대 다중 인증(GCIP JWT, Google SA ID 토큰, 인증된 KeyIssuer 기반 파트너 API Key), 워크로드별 최소 권한 Workload Identity 서비스 계정, 선택형 HTTPS/TLS 오버레이(`manifests/01-gateway-tls/`), 그리고 OpenAI 및 Anthropic(`/v1/messages`) 요청·응답을 양방향 검사하는 Google Cloud Model Armor + Cloud DLP(`08-model-armor`)를 제공합니다.
+- **트래픽 정책 및 쿼터 계층:** Redis 분산 카운터 기반의 토큰 속도 제한(`BackendTrafficPolicy`)과 테넌트별 토큰 예산 격리(`QuotaPolicy`)를 `claude-sonnet-5`, `gemini-2.5-flash`, `gemma-epp`, 파트너 `gemma-rr` 경로에 적용합니다.
+- **관측성 계층:** Auth Proxy 사이드카(`2.28.1`)와 Secret 기반 DB 자격증명으로 Cloud SQL에 연결된 [Arize Phoenix](https://github.com/Arize-ai/phoenix)(`version-22.1.0`)가 API 경로의 OTLP 트레이스를 영구 적재합니다. PodMonitoring으로 vLLM `/metrics`의 접두사 캐시 지표를 실시간 수집합니다.
+- **검증 · CI · 문서화:** 단위 테스트(`tests/unit/`), GitHub Actions CI(`ci.yml`: `pytest`, Kustomize, Terraform, ShellCheck, 문서 동기화 검증) 및 클러스터 내부 E2E 벤치마크(`benchmark.py`, `benchmark_model_armor.py`)를 제공합니다.
 
 ---
 
@@ -22,13 +22,14 @@
 | 6 | vLLM Workload | GCS FUSE 마운트를 참조하는 vLLM `0.29.0` 파드 배포, 접두사 캐싱 활성화 | M2 (완료) |
 | 7 | Phoenix Tracing Server | Cloud SQL Auth Proxy 사이드카가 포함된 Arize Phoenix UI 배포 | M3 (완료) |
 | 8 | K8s GIE & InferencePools | 순수 라운드로빈 및 EPP Ext-proc 대상을 표현하는 InferencePool 정의 | M3 (완료) |
-| 9 | llm-d EPP Router | `prefix-cache` 및 `queue` 스코어러가 구성된 `llm-d-router` v0.10.0 배포 | M3 (완료) |
+| 9 | GIE EPP Router | `prefix-cache-scorer` 및 `queue-scorer`가 구성된 `epp:v1.5.0` 배포 | M3 (완료) |
 | 10 | Agent Router Hybrid Mesh | 요청 본문 버퍼링 및 백엔드 분기를 수행하는 Envoy AI Gateway 배포 | M3 (완료) |
-| 11 | 3-Tier Multi-Authentication | GCIP JWT, Google SA ID 토큰, 파트너 API Key 인증 및 헤더 위조 방어 | M3 (완료) |
+| 11 | 3-Tier Multi-Authentication | GCIP JWT, Google SA ID 토큰, 인증된 KeyIssuer 기반 파트너 API Key 및 헤더 위조 방어 | M3 (완료) |
 | 12 | Redis Traffic & Quota Policy | Redis 기반 속도 제한(`BackendTrafficPolicy`) 및 테넌트 쿼터 격리(`QuotaPolicy`) | M3 (완료) |
-| 13 | E2E Benchmark Suite | 무작위 3대 라우팅 부하 스크립트, TTFT/캐시 지표 수집, 캐시 초기화 로직 | E2E (완료) |
-| 14 | Teardown Automation | 전체 환경을 예측 가능하게 생성하고 삭제하는 Makefile 자동화 | M4 (완료) |
-| 15 | Bilingual Documentation | 대표 영문 문서(`*.md`) 및 한국어 문서(`*.kr.md`) 상호 링크 구축 | Final (완료) |
+| 13 | Google Cloud Model Armor & DLP | OpenAI·Anthropic(JSON/SSE) 양방향 검사 및 Cloud DLP PII 마스킹 `08-model-armor` `ext_proc` | M3 (완료) |
+| 14 | E2E Benchmark & Unit Tests | 3대 라우팅·Model Armor 벤치마크, `pytest` 단위 테스트 및 GitHub Actions CI | E2E (완료) |
+| 15 | Out-of-Tree Render & Teardown | `.build/` 렌더링 스크립트(`scripts/render_manifests.py`) 및 Makefile 자동화 | M4 (완료) |
+| 16 | Bilingual Docs & GitBook Site | 루트 문서 SSOT → GitBook(`docs/`, `.gitbook.yaml`, `scripts/sync_docs.py`) 자동 동기화 및 CI 정합성 검증 | Final (완료) |
 
 ---
 
