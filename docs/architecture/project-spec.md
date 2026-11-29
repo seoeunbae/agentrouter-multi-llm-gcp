@@ -29,7 +29,7 @@
 | 13 | Google Cloud Model Armor & DLP | Step `08-model-armor` Envoy `ext_proc` guardrail supporting OpenAI & Anthropic APIs (JSON & SSE) with Cloud DLP PII masking | M3 (Completed) |
 | 14 | E2E Benchmark & Unit Test Suite | 3-arm routing benchmark, Model Armor latency benchmark, `pytest` unit tests & GitHub Actions CI | E2E (Completed) |
 | 15 | Teardown & Render Automation | Out-of-tree `.build/` manifest renderer (`scripts/render_manifests.py`) & Makefile automation | M4 (Completed) |
-| 16 | Bilingual Docs & MkDocs Site | Single-source EN/KO docs synced to MkDocs Material (`scripts/sync_docs.py`) via GitHub Actions Pages | Final (Completed) |
+| 16 | Bilingual Docs & GitBook Site | Single-source EN/KO docs synced to GitBook (`docs/`, `.gitbook.yaml`, `scripts/sync_docs.py`) with CI parity checks | Final (Completed) |
 
 ---
 

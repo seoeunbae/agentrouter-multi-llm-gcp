@@ -38,7 +38,5 @@ __pycache__/
 .agents/
 AGENTS.md
 
-# Documentation build artifacts and local virtual environments
-site/
-docs-site/site/
+# Local virtual environments
 .venv/

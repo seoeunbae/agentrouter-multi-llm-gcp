@@ -1,6 +1,6 @@
 # Multi-LLM Serving Architecture with Agentrouter
 
-> **Languages:** [English](README.md) | [한국어](README.kr.md)
+> **Languages:** [English](README.md) | [한국어](README.kr.md) | **Docs:** [GitBook](https://agentrouter-multi-llm-gcp.gitbook.io/agentrouter-gcp-docs)
 
 An enterprise multi-LLM serving platform combining [Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router) (`v1.1.0`), Kubernetes Gateway API Inference Extension (GIE `inference.networking.k8s.io/v1`, `epp:v1.5.0`), vLLM (`v0.29.0`), Google Cloud Model Armor & Cloud DLP, and Vertex AI on Google Kubernetes Engine (GKE).
 
@@ -103,18 +103,18 @@ Measured in GKE Standard on 2x NVIDIA L4 GPUs using vLLM v0.29.0 (`google/gemma-
 > The Before baseline also assumes a **`gemma-epp` warm cache (prefix cache hit)**. A cold-cache request takes longer, so the relative guardrail overhead (%) would be smaller.
 > Read these values as a reference for the overhead structure of each guardrail path. Real numbers can be collected with `--mode=cluster`.
 
-Simulated assuming GKE, the LLM backend (`gemma-epp` Warm Cache), and Google Cloud Model Armor + Cloud DLP templates all co-located in the **same region (`asia-southeast1`)**. The table below compares **Total End-to-End (E2E) Latency** before (`Before`) and after (`After`) enabling the `EnvoyExtensionPolicy` (`ext_proc` with `Buffered` request and response inspection, **3 warmup + $N=50$ simulated requests per scenario**).
+Simulated assuming GKE, the LLM backend (`gemma-epp` Warm Cache), and Google Cloud Model Armor + Cloud DLP templates all co-located in the **same region (`asia-southeast1`)**. The table below compares **Total End-to-End (E2E) Latency** before (`Before`) and after (`After`) enabling the `EnvoyExtensionPolicy` (`ext_proc` with `Buffered` request and response inspection, **3 warmup + N=50 simulated requests per scenario**).
 
-#### 1) Gateway E2E Before vs. After Latency (Simulated, `gemma-epp` Warm Cache Baseline, $N=50$)
+#### 1) Gateway E2E Before vs. After Latency (Simulated, `gemma-epp` Warm Cache Baseline, N=50)
 
-| Stage | Scenario | P50 (Median) | P95 | P99 | Mean | $\Delta$ P50 vs. Before (`182.7ms`) | Backend LLM Call |
+| Stage | Scenario | P50 (Median) | P95 | P99 | Mean | Δ P50 vs. Before (`182.7ms`) | Backend LLM Call |
 |---|---|---:|---:|---:|---:|---:|---|
 | **Before** | Guardrail OFF (`EnvoyExtensionPolicy` disabled) | **182.7 ms** *(TTFT 136.6 ms)* | **212.5 ms** | **217.0 ms** | **183.4 ms** | Baseline | Invoked (100%) |
 | **After #1** | **Clean Prompt (`ALLOWED`)** — Request + Response scan (2 calls) | **287.6 ms** | **324.8 ms** | **338.6 ms** | **290.6 ms** | **+101.6 ms** (+55.6%) | Invoked (100%) |
 | **After #2** | **PII Prompt (`REDACTED_PII`)** — Cloud DLP de-identification (`BodyMutation`) + Response scan | **310.8 ms** | **350.1 ms** | **362.7 ms** | **313.5 ms** | **+131.0 ms** (+71.7%) | Invoked after masking |
 | **After #3** | **Prompt Injection / Jailbreak (`BLOCKED_REQUEST`)** — Early `HTTP 403` block at `ext_proc` | **61.2 ms** | **105.5 ms** | **118.8 ms** | **66.3 ms** | **-121.5 ms (-66.5% faster)** | **Blocked (0%)** |
 
-#### 2) Model Armor Per-Call Component Breakdown (Simulated, sampled latencies, $N=50$)
+#### 2) Model Armor Per-Call Component Breakdown (Simulated, sampled latencies, N=50)
 
 | Component API Call | Operation | P50 | P95 | P99 | Mean |
 |---|---|---:|---:|---:|---:|
@@ -202,6 +202,7 @@ kubectl apply -k .build/manifests/07-observability
 kubectl apply -k .build/manifests/08-model-armor
 ```
 
+For detailed deployment steps and Makefile targets, see the [Quickstart & Deployment Guide](docs/getting-started/quickstart.md).
 For step-by-step verification commands, see the [Manual Testing Guide](tests/manual-test-guide.md).
-For a comprehensive workshop walkthrough including IAM, GPU quota checks, and HF Token setup, see the [Customer Workshop Guide](docs/workshop-guide.md).
-For root-cause analysis and gateway-side architectural solutions regarding Claude Code experimental beta headers (advisor-tool-2026-03-01) on Vertex AI, see the [Claude Code & Vertex AI Compatibility Guide](docs/claude-code-vertex-compatibility.md).
+For a comprehensive workshop walkthrough including IAM, GPU quota checks, and HF Token setup, see the [Customer Workshop Guide](docs/getting-started/workshop-guide.md).
+For root-cause analysis and gateway-side architectural solutions regarding Claude Code experimental beta headers (advisor-tool-2026-03-01) on Vertex AI, see the [Claude Code & Vertex AI Compatibility Guide](docs/operations/claude-code-compatibility.md).

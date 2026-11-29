@@ -279,7 +279,7 @@ GKE 내부에서 동작하는 배치 잡이나 마이크로서비스가 정적 �
 
 ```bash
 # 1. Google SA ID 토큰 발급 (SA 가장 및 Audience 지정 필수)
-export SA_EMAIL="envoy-ai-workload-sa@${GCP_PROJECT}.iam.gserviceaccount.com"
+export SA_EMAIL="envoy-ai-gateway-sa@${GCP_PROJECT}.iam.gserviceaccount.com"
 export SA_TOKEN=$(gcloud auth print-identity-token \
   --impersonate-service-account="$SA_EMAIL" \
   --audiences=https://agent-router.internal \
@@ -503,8 +503,8 @@ curl -i -sS -X POST "$GW/v1/chat/completions" \
 |---|---|---|
 | CRD 설치 시 `Too long: may not be more than 262144 bytes` 발생 | 클라이언트 사이드 `apply` 시 어노테이션 한도 초과 | 반드시 `--server-side` 플래그를 붙여 `kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml`을 실행하십시오. |
 | vLLM 파드가 CrashLoopBackOff 상태임 | Hugging Face 토큰 미주입 또는 라이선스 미승인 | Hugging Face 웹에서 `google/gemma-2-2b-it` 약관 동의를 완료했는지 확인한 뒤 `hf-token` 시크릿을 재적용하십시오. |
-| Vertex AI(Gemini/Claude) 호출 시 500 에러 발생 | `vertex-ai-sa-key` Secret 누락 | `make setup-secrets`를 실행해 `routing` 네임스페이스에 서비스 계정 키 시크릿이 생성되었는지 확인하십시오. |
-| `gcloud auth print-identity-token` 실행 시 `Invalid account type for --audiences` 발생 | 사용자 계정에서 `--impersonate-service-account` 옵션 누락 | 5.4절 명령어와 같이 `--impersonate-service-account="envoy-ai-workload-sa@${GCP_PROJECT}.iam.gserviceaccount.com"`을 반드시 포함하십시오. |
+| Vertex AI(Gemini/Claude) 호출 시 500 에러 발생 | `envoy-ai-gateway-sa` Workload Identity 바인딩 또는 `roles/aiplatform.user` 권한 누락 | `terraform apply` 완료 여부와 `BackendSecurityPolicy`(`v1beta1`)의 `envoy-ai-gateway-sa@${GCP_PROJECT}.iam.gserviceaccount.com` 바인딩을 확인하십시오. |
+| `gcloud auth print-identity-token` 실행 시 `Invalid account type for --audiences` 발생 | 사용자 계정에서 `--impersonate-service-account` 옵션 누락 | 5.4절 명령어와 같이 `--impersonate-service-account="envoy-ai-gateway-sa@${GCP_PROJECT}.iam.gserviceaccount.com"`을 반드시 포함하십시오. |
 | Claude Code 호출 시 `400 Unexpected value(s) advisor-tool-2026-03-01` 발생 | 최신 Claude Code 실험적 베타 헤더와 Vertex AI 스키마 충돌 | `~/.claude/settings.json`의 `env` 블록에 `"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"`을 추가하십시오. |
 | 파트너 호출 시 `429 Too Many Requests` 발생 | 해당 파트너의 분당 토큰 예산 소진 | 1분 대기 후 재시도하거나 `keyissuer`를 사용해 신규 파트너 키를 즉석 발급받으십시오. |
 | `/authtest` 호출 시 `500 Unexpected end of JSON` 발생 | 에코 서버에 빈 본문 전송 누락 | curl 호출 시 `-d '{}'` 파라미터를 반드시 추가하여 전달하십시오. |

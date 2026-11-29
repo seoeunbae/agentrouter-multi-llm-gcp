@@ -51,7 +51,7 @@ EXTPROC_APP_DIR = os.path.join(REPO_ROOT, "manifests", "08-model-armor", "app")
 EXTPROC_PROTO_PATH = os.path.join(EXTPROC_APP_DIR, "ext_proc.proto")
 EXTPROC_SERVER_PATH = os.path.join(EXTPROC_APP_DIR, "server.py")
 
-# Test Payloads matching docs/workshop-guide.kr.md Section 5.8
+# Test Payloads matching docs/ko/getting-started/workshop-guide.md Section 5.8
 CLEAN_PROMPT = (
     "Explain how Kubernetes Gateway API Inference Extension (GIE) and "
     "llm-d-router prefix-cache-scorer optimize vLLM KV cache hit rates."

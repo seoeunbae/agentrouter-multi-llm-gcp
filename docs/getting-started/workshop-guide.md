@@ -1,7 +1,5 @@
 # Agentrouter Multi-LLM Serving Customer Workshop Guide
 
-> **Languages:** [English](workshop-guide.md) | [한국어](workshop-guide.kr.md)
-
 This guide walks through deploying and verifying an enterprise AI serving platform on Google Kubernetes Engine (GKE) using [Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router), Kubernetes Gateway API Inference Extension (GIE), llm-d-router (EPP), vLLM, Vertex AI, and [Arize Phoenix](https://github.com/Arize-ai/phoenix).
 
 Participants will experience enterprise AI gateway capabilities firsthand, including multi-tier authentication, partner token budget isolation, KV cache prefix acceleration, header spoofing defense, and full-stack distributed tracing.
@@ -19,8 +17,8 @@ Participants build an enterprise AI serving infrastructure from a single gateway
 - **Full-Stack Observability**: Collects OpenInference traces in Arize Phoenix and vLLM Prometheus metrics in Google Cloud Monitoring.
 
 For detailed architecture and request sequence diagrams, see:
-- [Resource Structure & Layer Diagram](../design/gateway-architecture-diagram.md)
-- [End-to-End Request Sequence Flow](../design/architecture-request-flow.md)
+- [Resource Structure & Layer Diagram](../architecture/gateway-resources.md)
+- [End-to-End Request Sequence Flow](../architecture/request-flow.md)
 
 ---
 
@@ -244,7 +242,7 @@ cp /tmp/new_settings.json ~/.claude/settings.json
 - **Key Configuration Settings**:
   - `"ANTHROPIC_BASE_URL": "$GW/anthropic"`: Routes all requests through the gateway's Anthropic-compatible endpoint.
   - `"apiKeyHelper"`: Dynamically invokes `gcip-token.sh` to inject fresh corporate JWT tokens.
-  - `"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"`: Prevents experimental beta headers (`advisor-tool-2026-03-01`) from conflicting with Vertex AI's schema validation. See the [Claude Code & Vertex AI Compatibility Guide](claude-code-vertex-compatibility.md) for architectural details.
+  - `"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"`: Prevents experimental beta headers (`advisor-tool-2026-03-01`) from conflicting with Vertex AI's schema validation. See the [Claude Code & Vertex AI Compatibility Guide](../operations/claude-code-compatibility.md) for architectural details.
 
 ```bash
 # 3. Run a one-shot prompt via Claude Code CLI
@@ -278,7 +276,7 @@ Verify keyless authentication for internal microservices or batch jobs using Goo
 
 ```bash
 # 1. Mint Google SA ID token (impersonation and audience required)
-export SA_EMAIL="envoy-ai-workload-sa@${GCP_PROJECT}.iam.gserviceaccount.com"
+export SA_EMAIL="envoy-ai-gateway-sa@${GCP_PROJECT}.iam.gserviceaccount.com"
 export SA_TOKEN=$(gcloud auth print-identity-token \
   --impersonate-service-account="$SA_EMAIL" \
   --audiences=https://agent-router.internal \
@@ -502,8 +500,8 @@ curl -i -sS -X POST "$GW/v1/chat/completions" \
 |---|---|---|
 | `Too long: may not be more than 262144 bytes` during CRD install | Client-side `apply` annotation limit exceeded | Use server-side apply: `kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml`. |
 | vLLM pod in `CrashLoopBackOff` | Missing `HF_TOKEN` or unaccepted model license | Accept the `google/gemma-2-2b-it` license on Hugging Face and re-apply `hf-token`. |
-| HTTP 500 when calling Vertex AI models | Missing `vertex-ai-sa-key` Secret | Run `make setup-secrets` to generate and mount the service account key in `routing`. |
-| `Invalid account type for --audiences` during token minting | Missing `--impersonate-service-account` flag on user credentials | Include `--impersonate-service-account="envoy-ai-workload-sa@${GCP_PROJECT}.iam.gserviceaccount.com"`. |
+| HTTP 500 when calling Vertex AI models | Missing Workload Identity binding or `roles/aiplatform.user` on `envoy-ai-gateway-sa` | Verify `terraform apply` completed and confirm the `envoy-gateway-system` KSA annotation / `BackendSecurityPolicy` (`v1beta1`) matches `envoy-ai-gateway-sa@${GCP_PROJECT}.iam.gserviceaccount.com`. |
+| `Invalid account type for --audiences` during token minting | Missing `--impersonate-service-account` flag on user credentials | Include `--impersonate-service-account="envoy-ai-gateway-sa@${GCP_PROJECT}.iam.gserviceaccount.com"`. |
 | `400 Unexpected value(s) advisor-tool-2026-03-01` in Claude Code | Experimental beta header rejected by Vertex AI | Add `"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"` to `env` in `~/.claude/settings.json`. |
 | `429 Too Many Requests` on partner route | Partner token per-minute quota exhausted | Wait 60 seconds for window reset or issue a fresh key via `keyissuer`. |
 | `500 Unexpected end of JSON` on `/authtest` | Missing request body for echo JSON parser | Include `-d '{}'` in your `curl` command. |

@@ -1,6 +1,6 @@
 # Envoy AI Gateway 및 추론 요청 처리 아키텍처
 
-이 문서는 GKE 상에 배포된 Envoy AI Gateway, Kubernetes Gateway API Inference Extension(GIE), llm-d-router(EPP), vLLM 서빙 엔진, Vertex AI(Gemini 및 Claude), Arize Phoenix 관측성, 3대 다중 인증(GCIP JWT, Google SA 토큰, 파트너 API Key), Redis 기반 듀얼 사용량 속도 제한과 쿼터 정책의 최신 엔드투엔드 요청 처리 흐름을 정리한 종합 설계 문서입니다.
+이 문서는 GKE 상에 배포된 Envoy AI Gateway, Kubernetes Gateway API Inference Extension(GIE), llm-d-router(EPP), vLLM 서빙 엔진, Vertex AI(Gemini 및 Claude), Google Cloud Model Armor & Cloud DLP(`08-model-armor`), Arize Phoenix 관측성, 3대 다중 인증(GCIP JWT, Google SA 토큰, 파트너 API Key), Redis 기반 듀얼 사용량 속도 제한과 쿼터 정책의 최신 엔드투엔드 요청 처리 흐름을 정리한 종합 설계 문서입니다.
 
 ---
 
@@ -52,7 +52,7 @@ flowchart TD
 
     subgraph BackendLayer["6. 백엔드 서빙 계층"]
         subgraph CloudAI["Google Cloud Vertex AI"]
-            BSP["BackendSecurityPolicy\n(Secret/vertex-ai-sa-key 자격증명)"]:::sec
+            BSP["BackendSecurityPolicy (v1beta1)\n(키리스 GKE Workload Identity: envoy-ai-gateway-sa)"]:::sec
             Gemini["Gemini 2.5 Flash\n(asia-southeast1)"]:::backend
             Claude["Claude Sonnet 5\n(global / GCPAnthropic)"]:::backend
         end
@@ -149,7 +149,7 @@ sequenceDiagram
     ExtProc-->>Envoy: 변환된 요청 전달
 
     Note over Envoy,Vertex: [5단계: Egress 대리 인증 및 모델 호출]
-    Note over Envoy,BSP: Secret/vertex-ai-sa-key 자격증명으로 Google OAuth2 Access Token 자체 생성<br/>(클라이언트의 사내 JWT는 외부로 노출되지 않음)
+    Note over Envoy,BSP: 키리스 GKE Workload Identity(envoy-ai-gateway-sa)로 Google OAuth2 Access Token 발급<br/>(클라이언트의 사내 JWT는 외부로 노출되지 않음)
     Envoy->>Vertex: POST .../models/claude-sonnet-5:rawPredict<br/>Authorization: Bearer ya29...
     Vertex-->>Envoy: HTTP 200 스트리밍 청크 응답
 
@@ -280,7 +280,8 @@ sequenceDiagram
 | **`echo-server`** | `routing` | [`manifests/05-routing/echo-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/echo-route.yaml) | 게이트웨이가 전달한 최종 수신 헤더를 JSON으로 반환해 위조 방어 검증 |
 | **`AIGatewayRoute` (사내)** | `routing` | [`manifests/05-routing/ai-gateway-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/ai-gateway-route.yaml) | Gemini, Claude, Gemma-RR, EPP 캐시풀 등 전 모델 라우팅 허용 |
 | **`AIGatewayRoute` (파트너)** | `routing` | [`manifests/05-routing/partner-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/partner-route.yaml) | `partner.agent-router.internal` 도메인 대상 `gemma-rr` 모델만 선별 제공 |
-| **`BackendSecurityPolicy`** | `routing` | [`manifests/05-routing/ai-gateway-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/ai-gateway-route.yaml) | `Secret/vertex-ai-sa-key`로 Google OAuth2 토큰을 발급받아 Vertex AI 대리 인증 |
+| **`BackendSecurityPolicy`** | `routing` | [`manifests/05-routing/ai-gateway-route.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/05-routing/ai-gateway-route.yaml) | 키리스 GKE Workload Identity(`envoy-ai-gateway-sa`, `v1beta1`)로 Vertex AI 대리 인증 |
+| **`model-armor-extproc`** | `routing` | [`manifests/08-model-armor/envoy-extension-policy.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/08-model-armor/envoy-extension-policy.yaml) | Model Armor 및 Cloud DLP로 OpenAI·Anthropic(`/v1/messages`) 요청·응답 양방향 가드레일 검사 |
 | **`llm-d-router` (EPP)** | `vllm` | [`manifests/04-inference-pool/llm-d-router.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/04-inference-pool/llm-d-router.yaml) | 프롬프트 접두사 해시 기반 캐시 보유 Pod 우선 분배 (`prefix-cache-scorer`) |
 | **`vllm-server` (2개 Pod)** | `vllm` | [`manifests/03-vllm/vllm-deployment.yaml`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/03-vllm/vllm-deployment.yaml) | NVIDIA L4 GPU 기반 Gemma 2B 분산 추론 및 V1 PagedAttention 접두사 캐싱 제공 |
 | **`phoenix`** | `phoenix` | [`manifests/07-observability/phoenix/`](https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main/manifests/07-observability/phoenix/) | Cloud SQL Postgres 16 연동 OTLP 트레이스 영구 저장 및 웹 UI(`:6006`) 제공 |
