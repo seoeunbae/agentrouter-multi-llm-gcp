@@ -14,3 +14,16 @@ variable "model_armor_location" {
   type        = string
   default     = "asia-southeast1"
 }
+
+variable "deletion_protection" {
+  description = "Enable deletion protection for GKE cluster and Cloud SQL instance (set true for production)"
+  type        = bool
+  default     = false
+}
+
+variable "phoenix_db_password" {
+  description = "Optional password for the Arize Phoenix Cloud SQL user. When empty, a random password is generated."
+  type        = string
+  default     = ""
+  sensitive   = true
+}

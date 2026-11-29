@@ -2,24 +2,47 @@
 set -euo pipefail
 
 WS="${WORKSTATION_NAME:-vibe-workstation}"
-PROJECT="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || echo '<YOUR_PROJECT_ID>')}"
+PROJECT="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
 REGION="${WORKSTATION_REGION:-asia-northeast3}"
 CLUSTER="${WORKSTATION_CLUSTER:-workstation-cluster}"
 CONFIG="${WORKSTATION_CONFIG:-workstation-config}"
 
-echo "=== 1. Generating fresh GCIP token for alice platform ==="
+if [ -z "$PROJECT" ]; then
+  echo "ERROR: Set GCP_PROJECT or configure gcloud default project." >&2
+  exit 1
+fi
+
+if [ -z "${GATEWAY_URL:-}" ]; then
+  GW_IP=$(kubectl get gateway envoy-ai-gateway -n routing -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
+  if [ -z "$GW_IP" ]; then
+    echo "ERROR: Could not discover Gateway IP; set GATEWAY_URL (e.g. http://<GATEWAY_IP>:8080)." >&2
+    exit 1
+  fi
+  GATEWAY_URL="http://${GW_IP}:8080"
+fi
+
+TMP_DIR=$(mktemp -d)
+chmod 700 "$TMP_DIR"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+echo "=== 1. Generating fresh GCIP token for alice (platform) ==="
 TOK=$(./scripts/gcip-token.sh alice platform)
 
 echo "=== 2. Fetching current settings.json from workstation ==="
 gcloud workstations ssh "$WS" --project="$PROJECT" \
   --region="$REGION" --cluster="$CLUSTER" \
-  --config="$CONFIG" --command="cat ~/.claude/settings.json" > /tmp/ws_settings.json
+  --config="$CONFIG" --command="cat ~/.claude/settings.json" > "${TMP_DIR}/ws_settings.json"
+chmod 600 "${TMP_DIR}/ws_settings.json"
 
 echo "=== 3. Transforming settings.json locally ==="
-python3 scripts/prepare_ws_settings.py /tmp/ws_settings.json "$TOK"
+ANTHROPIC_AUTH_TOKEN="$TOK" GATEWAY_URL="$GATEWAY_URL" \
+  python3 scripts/prepare_ws_settings.py \
+    "${TMP_DIR}/ws_settings.json" \
+    --output "${TMP_DIR}/ws_settings.json.new"
 
 echo "=== 4. Backing up and updating settings.json on workstation ==="
-B64=$(base64 -w0 /tmp/ws_settings.json.new)
+# Portable single-line base64 (works on both GNU coreutils and macOS BSD base64)
+B64=$(base64 < "${TMP_DIR}/ws_settings.json.new" | tr -d '\n')
 
 gcloud workstations ssh "$WS" --project="$PROJECT" \
   --region="$REGION" --cluster="$CLUSTER" \
@@ -27,8 +50,10 @@ gcloud workstations ssh "$WS" --project="$PROJECT" \
 set -euo pipefail
 BACKUP=~/.claude/settings.json.bak.\$(date +%s)
 cp ~/.claude/settings.json "\$BACKUP"
+chmod 600 "\$BACKUP"
 echo "Backup created at \$BACKUP"
 echo "$B64" | base64 -d > ~/.claude/settings.json
+chmod 600 ~/.claude/settings.json
 echo "Updated ~/.claude/settings.json"
 REMOTE_SCRIPT
 

@@ -1,0 +1,12 @@
+# Example template only — do NOT commit real partner API keys to Git.
+# Run `make setup-secrets` to generate random initial keys imperatively without
+# overwriting keys dynamically minted by the `keyissuer` service.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: partner-api-keys
+  namespace: routing
+type: Opaque
+stringData:
+  acme-corp: "<REPLACE_WITH_RANDOM_ACME_KEY>"
+  globex: "<REPLACE_WITH_RANDOM_GLOBEX_KEY>"

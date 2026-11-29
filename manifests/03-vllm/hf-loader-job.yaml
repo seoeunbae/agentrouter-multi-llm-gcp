@@ -4,35 +4,55 @@ metadata:
   name: hf-weight-loader
   namespace: vllm
 spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 600
   template:
     metadata:
       annotations:
         gke-gcsfuse/volumes: "true"
     spec:
-      serviceAccountName: envoy-ai-ksa
+      serviceAccountName: hf-loader-ksa
       restartPolicy: OnFailure
       containers:
-      - name: loader
-        image: python:3.10-slim
-        command:
-        - /bin/bash
-        - -c
-        - |
-          pip install -U huggingface_hub
-          python3 -c "import os; from huggingface_hub import snapshot_download; snapshot_download(repo_id='google/gemma-2-2b-it', token=os.environ['HF_TOKEN'], local_dir='/data/google/gemma-2-2b-it')"
-        env:
-        - name: HF_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: hf-token
-              key: token
-        volumeMounts:
-        - name: gcs-fuse-csi-ephemeral
-          mountPath: /data
+        - name: loader
+          image: python:3.11-slim
+          command:
+            - /bin/bash
+            - -euo
+            - pipefail
+            - -c
+            - |
+              pip install --no-cache-dir huggingface_hub==2.5.0
+              python3 - <<'PYEOF'
+              import os
+              from huggingface_hub import snapshot_download
+              snapshot_download(
+                  repo_id="google/gemma-2-2b-it",
+                  token=os.environ["HF_TOKEN"],
+                  local_dir="/data/google/gemma-2-2b-it",
+              )
+              PYEOF
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hf-token
+                  key: token
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          volumeMounts:
+            - name: gcs-fuse-csi-ephemeral
+              mountPath: /data
       volumes:
-      - name: gcs-fuse-csi-ephemeral
-        csi:
-          driver: gcsfuse.csi.storage.gke.io
-          volumeAttributes:
-            bucketName: GCS_BUCKET_NAME_PLACEHOLDER
-            mountOptions: "implicit-dirs"
+        - name: gcs-fuse-csi-ephemeral
+          csi:
+            driver: gcsfuse.csi.storage.gke.io
+            volumeAttributes:
+              bucketName: GCS_BUCKET_NAME_PLACEHOLDER
+              mountOptions: "implicit-dirs"

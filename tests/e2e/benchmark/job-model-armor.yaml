@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-armor-benchmark-job
+  namespace: default
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: model-armor-benchmark
+    spec:
+      serviceAccountName: e2e-benchmark-sa
+      restartPolicy: Never
+      containers:
+        - name: run-model-armor-benchmark
+          image: python:3.11-slim
+          command:
+            - bash
+            - -euo
+            - pipefail
+            - -c
+            - |
+              pip install --no-cache-dir -r /app/requirements.txt
+              cd /app
+              python -u benchmark_model_armor.py --mode=cluster
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          volumeMounts:
+            - name: script-volume
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script-volume
+          configMap:
+            name: e2e-benchmark-cm

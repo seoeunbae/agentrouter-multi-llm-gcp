@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-GW="${GATEWAY_URL:-http://$(kubectl get gateway envoy-ai-gateway -n routing -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || echo 35.198.228.226):8080}"
+if [ -z "${GATEWAY_URL:-}" ]; then
+  GW_IP=$(kubectl get gateway envoy-ai-gateway -n routing -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
+  if [ -z "$GW_IP" ]; then
+    echo "ERROR: Could not discover Gateway IP; set GATEWAY_URL (e.g. http://<GATEWAY_IP>:8080)." >&2
+    exit 1
+  fi
+  GW="http://${GW_IP}:8080"
+else
+  GW="${GATEWAY_URL}"
+fi
+
 TOKEN=$(./scripts/gcip-token.sh alice platform)
 
 echo "=== 1. Testing Gemma 3-Arm Routing via Gateway ==="

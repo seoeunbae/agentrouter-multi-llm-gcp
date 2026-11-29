@@ -50,6 +50,44 @@ spec:
               metadata:
                 namespace: io.envoy.ai_gateway
                 key: llm_total_token
+        - clientSelectors:
+            - headers:
+                - name: x-tenant-id
+                  type: Distinct
+                - name: x-ai-eg-model
+                  type: Exact
+                  value: gemini-2.5-flash
+          limit:
+            requests: 1000000
+            unit: Minute
+          cost:
+            request:
+              from: Number
+              number: 0
+            response:
+              from: Metadata
+              metadata:
+                namespace: io.envoy.ai_gateway
+                key: llm_total_token
+        - clientSelectors:
+            - headers:
+                - name: x-tenant-id
+                  type: Distinct
+                - name: x-ai-eg-model
+                  type: Exact
+                  value: gemma-epp
+          limit:
+            requests: 500000
+            unit: Minute
+          cost:
+            request:
+              from: Number
+              number: 0
+            response:
+              from: Metadata
+              metadata:
+                namespace: io.envoy.ai_gateway
+                key: llm_total_token
 ---
 apiVersion: aigateway.envoyproxy.io/v1alpha1
 kind: QuotaPolicy
@@ -86,6 +124,38 @@ spec:
 apiVersion: aigateway.envoyproxy.io/v1alpha1
 kind: QuotaPolicy
 metadata:
+  name: gemini-flash-quota-policy
+  namespace: routing
+spec:
+  targetRefs:
+    - group: aigateway.envoyproxy.io
+      kind: AIServiceBackend
+      name: vertex-ai-backend
+  serviceQuota:
+    quota:
+      limit: 20000
+      duration: "1h"
+  perModelQuotas:
+    - modelName: "gemini-2.5-flash"
+      quota:
+        mode: Shared
+        costExpression: "input_tokens + output_tokens"
+        defaultBucket:
+          limit: 250000
+          duration: "1m"
+        bucketRules:
+          - clientSelectors:
+              - headers:
+                  - name: x-tenant-id
+                    type: Exact
+                    value: "platform"
+            quota:
+              limit: 1000000
+              duration: "1m"
+---
+apiVersion: aigateway.envoyproxy.io/v1alpha1
+kind: QuotaPolicy
+metadata:
   name: partner-quota
   namespace: routing
 spec:
@@ -102,8 +172,9 @@ spec:
       quota:
         mode: Shared
         costExpression: "input_tokens + output_tokens"
+        # Tight default bucket for newly issued partner keys (enough for initial smoke test)
         defaultBucket:
-          limit: 1
+          limit: 30
           duration: "1m"
         bucketRules:
           - clientSelectors:
