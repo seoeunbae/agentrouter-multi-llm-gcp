@@ -2,7 +2,7 @@
 
 > **Languages:** [English](README.md) | [한국어](README.kr.md)
 
-An enterprise multi-LLM serving platform combining [Agentrouter(formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router) (v1.1.0), Kubernetes Gateway API Inference Extension (GIE v1.6.0), llm-d-router (EPP v0.10.0), vLLM, and Vertex AI on Google Kubernetes Engine (GKE).
+An enterprise multi-LLM serving platform combining [Agentrouter (formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router) (`v1.1.0`), Kubernetes Gateway API Inference Extension (GIE `inference.networking.k8s.io/v1`, `epp:v1.5.0`), vLLM (`v0.29.0`), Google Cloud Model Armor & Cloud DLP, and Vertex AI on Google Kubernetes Engine (GKE).
 
 ---
 
@@ -13,7 +13,7 @@ This platform provides a unified entry point bridging public cloud managed model
 - **Infrastructure Layer**: GKE Standard cluster, 2x NVIDIA L4 GPU Spot node pools (`g2-standard-8`), Cloud SQL PostgreSQL 16 instance, and Cloud Storage bucket.
 - **Model Serving Layer**: Cloud Storage FUSE mounts model weights directly to the container. Powered by vLLM v0.29.0 with PagedAttention V1 Prefix Caching enabled.
 - **Intelligent Routing Layer**: [Agentrouter(formerly Envoy AI Gateway)](https://github.com/theagentrouter/agent-router) buffers the JSON request body and parses the `model` field to route requests. Integrated with Kubernetes GIE `InferencePool` and `llm-d-router` (EPP) prefix scorers to route traffic to cache-friendly GPU pods.
-- **Multi-Tier Security & Auth**: Gateway-level unified authentication supporting employee GCIP JWT, internal service Google SA ID tokens, and external partner API keys.
+- **Multi-Tier Security, IAM & AI Guardrails**: Gateway-level unified authentication supporting employee GCIP JWT, internal service Google SA ID tokens, and external partner API keys, backed by per-workload least-privilege GKE Workload Identity service accounts, an optional HTTPS/TLS overlay (`manifests/01-gateway-tls/`), and Google Cloud Model Armor + Cloud DLP (`08-model-armor`) inspecting OpenAI & Anthropic (`/v1/messages`) requests and responses.
 - **Traffic Policy Layer**: Dual rate limiting and quota management backed by distributed Redis counters (`BackendTrafficPolicy` and `QuotaPolicy`).
 - **Observability Layer**: [Arize Phoenix](https://github.com/Arize-ai/phoenix) persisting OTLP traces into Cloud SQL PostgreSQL, complemented by Google Cloud Monitoring collecting GPU and prefix cache metrics.
 
@@ -123,7 +123,7 @@ Simulated assuming GKE, the LLM backend (`gemma-epp` Warm Cache), and Google Clo
 - **Clean & PII Guardrail Overhead**: In the simulated co-located same-region deployment (`asia-southeast1`), full bidirectional inspection adds **`+101.6ms` at P50** for clean prompts (`52.9ms` request scan + `46.3ms` response scan) and **`+131.0ms` at P50** when Cloud DLP de-identification (`BodyMutation`) rewrites PII in the request body.
 - **Early Block Speedup on Prompt Injection / Jailbreak**: Adversarial prompts are intercepted immediately at `model-armor-extproc` and the backend LLM is never called, saving 100% of backend GPU compute and token costs. In this simulation, the `HTTP 403 Forbidden` returns at **P50 `61.2ms`**, skipping warm-cache backend inference (`~182.7ms`) and response scanning, which works out to **66.5% (`-121.5ms`)** less turnaround time. This is a simulated value, and the gap would be larger against a cold-cache or longer-generation baseline.
 
-Raw verification artifacts are available in `.agents/reports/benchmark-summary-postauth.md`, `tests/e2e/benchmark/job.yaml`, and `tests/e2e/benchmark/benchmark_model_armor.py` (`make benchmark-model-armor`; the 5.3 numbers come from its local simulation mode).
+Verification scripts and harnesses are available in `tests/e2e/benchmark/benchmark.py`, `tests/e2e/benchmark/benchmark_model_armor.py` (`make benchmark-model-armor`; the 5.3 numbers come from its local simulation mode), and `tests/unit/`.
 
 ---
 
@@ -154,7 +154,9 @@ export HF_TOKEN="hf_your_token_here"
 gcloud services enable compute.googleapis.com container.googleapis.com \
   sqladmin.googleapis.com storage.googleapis.com iam.googleapis.com \
   iamcredentials.googleapis.com aiplatform.googleapis.com \
-  identitytoolkit.googleapis.com firebase.googleapis.com --project=$GCP_PROJECT
+  identitytoolkit.googleapis.com firebase.googleapis.com \
+  monitoring.googleapis.com modelarmor.googleapis.com dlp.googleapis.com \
+  --project=$GCP_PROJECT
 
 # 3. Provision infrastructure and deploy manifests end-to-end
 make deploy
@@ -168,31 +170,33 @@ make clean
 ```
 
 ### 7.3 Step-by-Step Manifest Application
-Manifests are organized into numbered directories following execution dependencies:
+Manifests are rendered into an untracked `.build/` directory (tracked files are never modified in place) and applied in dependency order:
 ```bash
-# 0. Substitute placeholders and create backend credentials secret
-make update-manifests
+# 0. Render placeholders into .build/ and create runtime secrets imperatively
+make render-manifests
 make setup-secrets
 
 # 1. Install CRDs and core controllers
-kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-controller.yaml
-kubectl apply -f manifests/00-setup/gie-install.yaml
-kubectl apply -f manifests/00-setup/agent-router.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-config.yaml
-kubectl apply -f manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/envoy-gateway-crds.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/agent-router-crds.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-controller.yaml
+kubectl apply -f .build/manifests/00-setup/gie-install.yaml
+kubectl apply -f .build/manifests/00-setup/agent-router.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-config.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
 kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=180s
 kubectl rollout status deployment/ai-gateway-controller -n default --timeout=180s
 
 # 2. Apply gateway and workload manifests sequentially
-kubectl apply -k manifests/01-gateway
-kubectl apply -k manifests/02-security
-kubectl apply -k manifests/03-vllm
-kubectl apply -k manifests/04-inference-pool
-kubectl apply -k manifests/05-routing
-kubectl apply -k manifests/06-traffic-policy
-kubectl apply -k manifests/07-observability
-kubectl apply -k manifests/08-model-armor
+#    (For HTTPS/TLS termination, create secret/gateway-tls-cert in `routing` and apply `.build/manifests/01-gateway-tls`)
+kubectl apply -k .build/manifests/01-gateway
+kubectl apply -k .build/manifests/02-security
+kubectl apply -k .build/manifests/03-vllm
+kubectl apply -k .build/manifests/04-inference-pool
+kubectl apply -k .build/manifests/05-routing
+kubectl apply -k .build/manifests/06-traffic-policy
+kubectl apply -k .build/manifests/07-observability
+kubectl apply -k .build/manifests/08-model-armor
 ```
 
 For step-by-step verification commands, see the [Manual Testing Guide](tests/manual-test-guide.md).

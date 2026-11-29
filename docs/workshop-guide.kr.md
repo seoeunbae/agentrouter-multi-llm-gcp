@@ -101,32 +101,32 @@ cd ..
 
 매니페스트는 의존성 순서에 따라 번호별 폴더로 정렬되어 있습니다.
 
-### 4.1 매니페스트 환경 변수 치환 및 Hugging Face 토큰 등록
-사전 준비한 Hugging Face 토큰을 환경 변수로 선언한 뒤 Terraform 출력값을 기반으로 매니페스트 내 플레이스홀더를 일괄 치환합니다.
+### 4.1 `.build/` 매니페스트 렌더링 및 환경 변수 준비
+사전 준비한 Hugging Face 토큰을 환경 변수로 선언한 뒤, Git 추적 파일을 수정하지 않고 `.build/` 디렉터리에 Terraform 출력값을 반영한 매니페스트를 렌더링합니다.
 ```bash
 export HF_TOKEN="hf_your_token_here"
 
-# Terraform 출력값 및 HF_TOKEN 자동 치환
-make update-manifests
+# Terraform 출력값 기반 .build/ 매니페스트 렌더링
+make render-manifests
 ```
 
-### 4.2 Vertex AI 백엔드 대리 인증용 Secret 생성
-게이트웨이가 클라이언트를 대신하여 Google Cloud Vertex AI(Gemini 및 Claude)를 안전하게 호출할 수 있도록 `BackendSecurityPolicy`가 참조하는 서비스 계정 키 시크릿(`vertex-ai-sa-key`)을 생성합니다.
+### 4.2 런타임 Secret 일괄 생성
+Git에 민감 정보를 커밋하지 않고 `hf-token`, `phoenix-db-secret`, `keyissuer-admin-token`, 초기 `partner-api-keys` Secret을 안전하게 생성합니다. Vertex AI 백엔드는 정적 JSON 키 대신 GKE Workload Identity(`BackendSecurityPolicy` `v1beta1`)로 대리 인증합니다.
 ```bash
 make setup-secrets
 ```
-*(내부적으로 `routing` 네임스페이스를 생성한 뒤 Terraform이 만든 `envoy-ai-workload-sa` 계정의 JSON 키를 발급받아 `vertex-ai-sa-key` Secret으로 등록합니다.)*
+*(멱등하게 동작하므로 이미 생성된 Secret이나 `keyissuer`가 동적 발급한 파트너 키를 덮어쓰지 않습니다.)*
 
 ### 4.3 기본 CRD 및 컨트롤러 설치
 Envoy Gateway 및 AI Gateway CRD는 용량이 크므로 반드시 `--server-side` 옵션을 붙여 적용해야 합니다. 이어서 Envoy Gateway 컨트롤러, GIE 컨트롤러, Agent Router 컨트롤러를 설치하고 설정 반영을 위해 컨트롤러를 재시작한 뒤 파드가 준비될 때까지 대기합니다.
 ```bash
-kubectl apply --server-side -f manifests/00-setup/envoy-gateway-crds.yaml
-kubectl apply --server-side -f manifests/00-setup/agent-router-crds.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-controller.yaml
-kubectl apply -f manifests/00-setup/gie-install.yaml
-kubectl apply -f manifests/00-setup/agent-router.yaml
-kubectl apply -f manifests/00-setup/envoy-gateway-config.yaml
-kubectl apply -f manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/envoy-gateway-crds.yaml
+kubectl apply --server-side -f .build/manifests/00-setup/agent-router-crds.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-controller.yaml
+kubectl apply -f .build/manifests/00-setup/gie-install.yaml
+kubectl apply -f .build/manifests/00-setup/agent-router.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-gateway-config.yaml
+kubectl apply -f .build/manifests/00-setup/envoy-ai-gateway-ratelimit-svc.yaml
 
 # 컨트롤러 설정 반영 재시작 및 준비 상태 대기
 kubectl rollout restart deployment/envoy-gateway -n envoy-gateway-system
@@ -137,27 +137,27 @@ kubectl rollout status deployment/ai-gateway-controller -n default --timeout=180
 ### 4.4 01번부터 08번까지 순차 배포
 ```bash
 # 1. Gateway 및 프록시 설정
-kubectl apply -k manifests/01-gateway
+kubectl apply -k .build/manifests/01-gateway
 
-# 2. 전역 보안 정책 및 파트너 키 관리
-kubectl apply -k manifests/02-security
+# 2. 전역 보안 정책 및 인증된 파트너 키 발급기
+kubectl apply -k .build/manifests/02-security
 
 # 3. vLLM GPU 서빙 엔진 (모델 가중치 로더 잡 포함)
-kubectl apply -k manifests/03-vllm
+kubectl apply -k .build/manifests/03-vllm
 kubectl wait --for=condition=complete job/hf-weight-loader -n vllm --timeout=600s
 kubectl rollout restart deployment/vllm-server -n vllm
 
-# 4. GIE 추론 풀 및 llm-d-router EPP (네임스페이스 간 ReferenceGrant 포함)
-kubectl apply -k manifests/04-inference-pool
+# 4. GIE 추론 풀 및 EPP (네임스페이스 간 ReferenceGrant 포함)
+kubectl apply -k .build/manifests/04-inference-pool
 
 # 5. 지능형 모델 라우팅 및 테스트 에코
-kubectl apply -k manifests/05-routing
+kubectl apply -k .build/manifests/05-routing
 
 # 6. Redis 및 트래픽/쿼터 정책
-kubectl apply -k manifests/06-traffic-policy
+kubectl apply -k .build/manifests/06-traffic-policy
 
 # 7. Arize Phoenix 및 Cloud Monitoring 대시보드 배포
-kubectl apply -k manifests/07-observability
+kubectl apply -k .build/manifests/07-observability
 
 # Cloud Monitoring vLLM 커스텀 대시보드 생성 (최초 1회)
 if ! gcloud monitoring dashboards list --project="$GCP_PROJECT" --filter="displayName:'vLLM Model Server Monitoring'" --format="value(name)" | grep -q .; then
@@ -166,8 +166,8 @@ if ! gcloud monitoring dashboards list --project="$GCP_PROJECT" --filter="displa
 fi
 
 # 8. Google Cloud Model Armor & Cloud DLP ext_proc 가드레일 배포
-kubectl apply -k manifests/08-model-armor
-kubectl rollout status deployment/model-armor-extproc -n routing --timeout=120s
+kubectl apply -k .build/manifests/08-model-armor
+kubectl rollout status deployment/model-armor-extproc -n routing --timeout=180s
 ```
 
 ### 4.5 배포 상태 점검
