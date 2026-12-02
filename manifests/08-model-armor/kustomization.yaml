@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - model-armor-extproc.yaml
   - envoy-extension-policy.yaml
+  - envoy-patch-policy.yaml
 
 configMapGenerator:
   - name: model-armor-extproc-code

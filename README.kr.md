@@ -136,13 +136,13 @@ GKE 클러스터, LLM 백엔드(`gemma-epp` Warm Cache), 그리고 Google Cloud 
 |---|---:|---:|---:|---:|---|
 | **적용 전 (Before)** (정책 OFF, N=100) | **454.2 ms** / 465.4 ms | 기준선 | **454.1 ms** / 463.8 ms | 기준선 | 호출됨 |
 | **ALLOWED** (정상 프롬프트) | **625.9 ms** / 713.5 ms | **+171.7 ms** (+37.8%) | 1,153.5 ms / 1,255.8 ms | +699.4 ms | 호출됨 |
-| **REDACTED_PII** | **625.0 ms** / 716.4 ms | **+170.8 ms** (+37.6%) | 1,135.9 ms / 1,189.7 ms | +681.8 ms | 호출됨 (아래 경고 참고) |
+| **REDACTED_PII** | **625.0 ms** / 716.4 ms | **+170.8 ms** (+37.6%) | 1,135.9 ms / 1,189.7 ms | +681.8 ms | 호출됨 (마스킹된 프롬프트, 아래 참고) |
 | **BLOCKED** (탈옥 → `403`) | **89.6 ms** / 177.2 ms | **−364.6 ms** (−80.3%) | 334.2 ms / 376.6 ms | −120.0 ms | 호출 안 됨 |
 
 - **리전이 가장 큰 변수입니다.** GKE는 싱가포르, Model Armor는 아이오와처럼 리전을 넘겨 호출하면 같은 리전일 때보다 요청당 약 +530 ms가 더 걸립니다. `model_armor_location`은 클러스터 리전과 같게 두십시오.
 - **`asia-southeast1`에서는 악성 URI 필터를 쓸 수 없습니다.** Model Armor가 `Region 'asia-southeast1' does not support the requested capabilities: 'Malicious URI filter'` 오류로 템플릿 생성을 거부하므로 `var.model_armor_malicious_uri_filter`의 기본값은 `false`입니다. 이 필터를 지원하는 리전에서만 `true`로 설정하십시오.
 
-> ⚠️ **알려진 문제: 요청 쪽 PII 마스킹이 백엔드까지 전달되지 않습니다.** `model-armor-extproc`는 비식별화된 본문(`BodyMutation`)을 돌려주지만, 실제 필터 체인에서는 `ext_proc/aigateway`가 Model Armor ext_proc보다 *먼저* 실행되고 백엔드 요청은 그 필터가 이미 읽은 원본 본문으로 만들어집니다. 그래서 모델은 원본 PII를 그대로 받습니다. 출력에 PII 전체가 나오면 응답 쪽 검사가 마스킹하지만, `max_tokens`로 잘린 값은 잡지 못합니다. 위 REDACTED_PII 레이턴시는 Model Armor/DLP 처리 비용을 잰 값이며, 실제로 마스킹이 됐다는 뜻은 아닙니다. 고치려면 Model Armor ext_proc가 `ext_proc/aigateway`보다 먼저 실행되도록 순서를 바꿔야 합니다.
+> ✅ **모델에는 마스킹된 프롬프트만 전달됩니다.** AI Gateway 확장 서버는 이름이 `envoy.filters.http.ext_proc`로 시작하는 첫 필터 앞에 `ext_proc/aigateway`를 끼워 넣고, 이 필터는 자신이 읽은 본문으로 백엔드 요청을 만듭니다. Model Armor ext_proc가 그 뒤에서 실행되면 비식별화된 본문(`BodyMutation`)이 버려져 모델이 원본 PII를 받았습니다. `manifests/08-model-armor/envoy-patch-policy.yaml`이 Model Armor 필터 이름을 `guardrail.model_armor.ext_proc`로 바꾸고 리스너에서 켜기 때문에, 이제 순서는 `jwt_authn → Model Armor → aigateway`입니다. 실제 클러스터에서 확인한 결과, 받은 텍스트를 그대로 옮겨 적게 하면 모델은 `주민번호 [KOREA_RRN], 이메일 [EMAIL_ADDRESS]`를 반환하고 요약 5건 중 주민번호가 나온 경우는 0건입니다(수정 전에는 모델이 `hong@example.com`을 거꾸로 적을 수 있었습니다). 위 레이턴시 표는 이 변경 전에 측정한 값입니다.
 
 상세 벤치마크 스크립트 및 테스트 코드는 `tests/e2e/benchmark/benchmark.py`, `tests/e2e/benchmark/benchmark_model_armor.py`(`make benchmark-model-armor`, 5.3 수치는 로컬 시뮬레이션 모드 결과) 및 `tests/unit/`을 확인하십시오.
 

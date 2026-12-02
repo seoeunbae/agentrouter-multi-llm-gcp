@@ -134,13 +134,13 @@ Measured on the live `envoy-ai-gw-cluster` (`asia-southeast1`) from an in-cluste
 |---|---:|---:|---:|---:|---|
 | **Before** (policy off, N=100) | **454.2 ms** / 465.4 ms | Baseline | **454.1 ms** / 463.8 ms | Baseline | Invoked |
 | **ALLOWED** (clean) | **625.9 ms** / 713.5 ms | **+171.7 ms** (+37.8%) | 1,153.5 ms / 1,255.8 ms | +699.4 ms | Invoked |
-| **REDACTED_PII** | **625.0 ms** / 716.4 ms | **+170.8 ms** (+37.6%) | 1,135.9 ms / 1,189.7 ms | +681.8 ms | Invoked (see warning below) |
+| **REDACTED_PII** | **625.0 ms** / 716.4 ms | **+170.8 ms** (+37.6%) | 1,135.9 ms / 1,189.7 ms | +681.8 ms | Invoked (masked prompt, see note below) |
 | **BLOCKED** (jailbreak → `403`) | **89.6 ms** / 177.2 ms | **−364.6 ms** (−80.3%) | 334.2 ms / 376.6 ms | −120.0 ms | Not invoked |
 
 - **Region matters more than anything else.** Calling Model Armor cross-region (GKE in Singapore, Model Armor in Iowa) costs about +530 ms per request compared with co-locating it. Keep `model_armor_location` equal to the cluster region.
 - **The Malicious URI filter is not available in `asia-southeast1`.** Model Armor rejects the template with `Region 'asia-southeast1' does not support the requested capabilities: 'Malicious URI filter'`, so `var.model_armor_malicious_uri_filter` defaults to `false`. Set it to `true` only for a region that supports it.
 
-> ⚠️ **Known issue: request-side PII masking does not reach the backend.** `model-armor-extproc` returns the de-identified body (`BodyMutation`), but in the live filter chain `ext_proc/aigateway` runs *before* the Model Armor ext_proc and the backend request is built from the body it already read. The model therefore still receives the original PII. Only the response-side scan masks a full PII value when it appears in the output, and a value truncated by `max_tokens` is not caught. The REDACTED_PII latency above reflects the extra Model Armor/DLP work, not effective masking. Fixing this requires running the Model Armor ext_proc ahead of `ext_proc/aigateway`.
+> ✅ **Only the masked prompt reaches the model.** The AI Gateway extension server inserts `ext_proc/aigateway` before the first filter whose name starts with `envoy.filters.http.ext_proc`, and that filter builds the upstream request from the body it reads. When the Model Armor ext_proc ran after it, the de-identified body (`BodyMutation`) was dropped and the model received the original PII. `manifests/08-model-armor/envoy-patch-policy.yaml` renames the Model Armor filter (`guardrail.model_armor.ext_proc`) and enables it on the listener, so the chain is now `jwt_authn → Model Armor → aigateway`. Verified on the live cluster: asked to repeat the text it received, the model returns `주민번호 [KOREA_RRN], 이메일 [EMAIL_ADDRESS]`, and 0/5 summaries contain the RRN (before the fix the model could spell `hong@example.com` backwards). The latency table above was measured before this change.
 
 Verification scripts and harnesses are available in `tests/e2e/benchmark/benchmark.py`, `tests/e2e/benchmark/benchmark_model_armor.py` (`make benchmark-model-armor`; the 5.3 numbers come from its local simulation mode), and `tests/unit/`.
 

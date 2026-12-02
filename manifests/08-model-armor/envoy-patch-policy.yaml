@@ -1,0 +1,52 @@
+# Run the Model Armor ext_proc BEFORE the AI Gateway ext_proc so that only the
+# de-identified (masked) prompt reaches the backend LLM.
+#
+# Why this is needed:
+#   The AI Gateway extension server (envoyproxy/ai-gateway) inserts
+#   `envoy.filters.http.ext_proc/aigateway` in front of the first HTTP filter whose
+#   name starts with `envoy.filters.http.ext_proc` (also wasm, lua, rbac,
+#   ratelimit, ...). The Envoy Gateway filter generated from
+#   `model-armor-guardrail-policy` carries that prefix, so it always ended up
+#   AFTER the AI Gateway filter. The AI Gateway filter reads the request body
+#   first and builds the upstream request from it, so the Model Armor
+#   BodyMutation was dropped and the model still received the original PII.
+#
+# What this patch does (EnvoyPatchPolicies are applied before the AI Gateway
+# extension hook runs):
+#   1. Renames the Model Armor ext_proc filter so its name no longer matches the
+#      AI Gateway insertion prefixes. The AI Gateway filter is then inserted
+#      after it.
+#   2. Enables the filter at the listener level. Envoy Gateway disables
+#      EnvoyExtensionPolicy filters by default and re-enables them per route,
+#      keyed by the original filter name. Because the policy targets the whole
+#      Gateway, every route on this listener already had it enabled, so the
+#      scope does not change.
+#
+# The EnvoyExtensionPolicy is still required: it creates the
+# model-armor-extproc cluster and the filter that this patch renames.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyPatchPolicy
+metadata:
+  name: model-armor-before-aigateway
+  namespace: routing
+spec:
+  targetRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: envoy-ai-gateway
+  type: JSONPatch
+  jsonPatches:
+    - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
+      name: routing/envoy-ai-gateway/http
+      operation:
+        op: replace
+        jsonPath: "..http_filters[?(@.name=='envoy.filters.http.ext_proc/envoyextensionpolicy/routing/model-armor-guardrail-policy/extproc/0')]"
+        path: "/name"
+        value: "guardrail.model_armor.ext_proc"
+    - type: "type.googleapis.com/envoy.config.listener.v3.Listener"
+      name: routing/envoy-ai-gateway/http
+      operation:
+        op: replace
+        jsonPath: "..http_filters[?(@.name=='guardrail.model_armor.ext_proc')]"
+        path: "/disabled"
+        value: false
