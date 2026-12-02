@@ -15,6 +15,12 @@ variable "model_armor_location" {
   default     = "asia-southeast1"
 }
 
+variable "model_armor_malicious_uri_filter" {
+  description = "Enable the Model Armor Malicious URI filter. Not supported in every region (e.g. asia-southeast1 rejects it); set true only for a model_armor_location that supports it, such as us-central1."
+  type        = bool
+  default     = false
+}
+
 variable "deletion_protection" {
   description = "Enable deletion protection for GKE cluster and Cloud SQL instance (set true for production)"
   type        = bool

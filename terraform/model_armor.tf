@@ -109,6 +109,29 @@ resource "google_data_loss_prevention_inspect_template" "ai_guardrail_inspect" {
       name = "JSON_WEB_TOKEN"
     }
 
+    # KOREA_RRN is scored UNLIKELY (below POSSIBLE) unless the full word
+    # "주민등록번호" precedes it, so the common shorthand "주민번호 900101-..."
+    # slipped through unmasked. Raise checksum-valid RRNs to LIKELY when any
+    # RRN keyword appears just before the number. "주문번호" etc. do not match.
+    rule_set {
+      info_types {
+        name = "KOREA_RRN"
+      }
+      rules {
+        hotword_rule {
+          hotword_regex {
+            pattern = "(?i)(주민\\s*(등록)?\\s*번호|주민|RRN|resident\\s*registration)"
+          }
+          proximity {
+            window_before = 30
+          }
+          likelihood_adjustment {
+            fixed_likelihood = "LIKELY"
+          }
+        }
+      }
+    }
+
     include_quote = true
   }
 
@@ -140,18 +163,15 @@ resource "google_data_loss_prevention_deidentify_template" "ai_guardrail_deid" {
 #    Configures:
 #    - Prompt Injection & Jailbreak Detection (LOW_AND_ABOVE)
 #    - Responsible AI (Hate Speech, Harassment, Dangerous, Sexually Explicit)
-#    - Malicious URI Detection
+#    - Malicious URI Detection (only when var.model_armor_malicious_uri_filter = true)
 #    - Sensitive Data Protection (Advanced De-identification linked to DLP Templates)
 locals {
   model_armor_template_id = "agentrouter-guardrail-${random_id.model_armor_suffix.hex}"
   model_armor_template_payload = jsonencode({
-    filterConfig = {
+    filterConfig = merge({
       piAndJailbreakFilterSettings = {
         filterEnforcement = "ENABLED"
         confidenceLevel   = "LOW_AND_ABOVE"
-      }
-      maliciousUriFilterSettings = {
-        filterEnforcement = "ENABLED"
       }
       raiSettings = {
         raiFilters = [
@@ -179,7 +199,14 @@ locals {
           deidentifyTemplate = google_data_loss_prevention_deidentify_template.ai_guardrail_deid.id
         }
       }
-    }
+      },
+      # Not every region supports the Malicious URI filter (asia-southeast1 rejects
+      # the template with "does not support the requested capabilities").
+      var.model_armor_malicious_uri_filter ? {
+        maliciousUriFilterSettings = {
+          filterEnforcement = "ENABLED"
+        }
+    } : {})
   })
 }
 

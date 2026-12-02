@@ -466,7 +466,7 @@ curl -i -sS -X POST "$GW/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "claude-sonnet-5",
-    "messages": [{"role": "user", "content": "고객 홍길동(주민번호 900101-1234567, 이메일 hong@example.com)의 문의를 요약해줘."}]
+    "messages": [{"role": "user", "content": "고객 홍길동(주민번호 900101-1234568, 이메일 hong@example.com)의 문의를 요약해줘."}]
   }'
 ```
 

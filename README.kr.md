@@ -128,6 +128,22 @@ GKE 클러스터, LLM 백엔드(`gemma-epp` Warm Cache), 그리고 Google Cloud 
 - **정상 요청 및 PII 마스킹 오버헤드**: 동일 리전(`asia-southeast1`)을 가정한 시뮬레이션에서 요청·응답 양방향 가드레일 검사를 수행할 때 정상 프롬프트는 **P50 기준 `+101.6ms`**(`52.9ms` + `46.3ms`), Cloud DLP 마스킹(`BodyMutation`)이 동반되는 PII 프롬프트는 **`+131.0ms`**가 추가됩니다.
 - **프롬프트 인젝션 / 탈옥 조기 차단 효과**: 공격 프롬프트는 게이트웨이 `model-armor-extproc` 단에서 즉시 `HTTP 403 Forbidden`으로 차단되어 백엔드 LLM을 호출하지 않으므로 백엔드 GPU 연산 및 토큰 비용을 100% 절감합니다. 이번 시뮬레이션에서는 Warm Cache 백엔드 추론(`~182.7ms`)과 응답 검사를 건너뛰고 **P50 `61.2ms`** 만에 차단 응답을 반환해 **응답 시간이 66.5%(`-121.5ms`) 단축**되었습니다. 이 단축률은 시뮬레이션 값이며, Cold Cache나 긴 생성 응답을 기준으로 하면 차이는 더 커집니다.
 
+#### 3) 실제 GKE 측정값 (2026-12-02)
+
+실제 `envoy-ai-gw-cluster`(`asia-southeast1`) 안의 Pod에서 게이트웨이 Service를 직접 호출해 측정했습니다. 조건은 vLLM `gemma-epp`, `max_tokens=20`, 시나리오별 워밍업 3회 + N=50이며, OFF → ON → OFF 순서로 실행했습니다. 앞뒤 두 OFF 측정의 P50 차이가 2.4 ms 이내라 측정 중 기준선 변동은 없었습니다. Before 기준선은 실제로 20토큰을 생성한 값이라 시뮬레이션의 Warm Cache 값보다 약 2.5배 큽니다.
+
+| 시나리오 (E2E) | Model Armor `asia-southeast1` (동일 리전) P50 / P95 | Δ P50 | Model Armor `us-central1` (리전 간) P50 / P95 | Δ P50 | 백엔드 LLM 호출 |
+|---|---:|---:|---:|---:|---|
+| **적용 전 (Before)** (정책 OFF, N=100) | **454.2 ms** / 465.4 ms | 기준선 | **454.1 ms** / 463.8 ms | 기준선 | 호출됨 |
+| **ALLOWED** (정상 프롬프트) | **625.9 ms** / 713.5 ms | **+171.7 ms** (+37.8%) | 1,153.5 ms / 1,255.8 ms | +699.4 ms | 호출됨 |
+| **REDACTED_PII** | **625.0 ms** / 716.4 ms | **+170.8 ms** (+37.6%) | 1,135.9 ms / 1,189.7 ms | +681.8 ms | 호출됨 (아래 경고 참고) |
+| **BLOCKED** (탈옥 → `403`) | **89.6 ms** / 177.2 ms | **−364.6 ms** (−80.3%) | 334.2 ms / 376.6 ms | −120.0 ms | 호출 안 됨 |
+
+- **리전이 가장 큰 변수입니다.** GKE는 싱가포르, Model Armor는 아이오와처럼 리전을 넘겨 호출하면 같은 리전일 때보다 요청당 약 +530 ms가 더 걸립니다. `model_armor_location`은 클러스터 리전과 같게 두십시오.
+- **`asia-southeast1`에서는 악성 URI 필터를 쓸 수 없습니다.** Model Armor가 `Region 'asia-southeast1' does not support the requested capabilities: 'Malicious URI filter'` 오류로 템플릿 생성을 거부하므로 `var.model_armor_malicious_uri_filter`의 기본값은 `false`입니다. 이 필터를 지원하는 리전에서만 `true`로 설정하십시오.
+
+> ⚠️ **알려진 문제: 요청 쪽 PII 마스킹이 백엔드까지 전달되지 않습니다.** `model-armor-extproc`는 비식별화된 본문(`BodyMutation`)을 돌려주지만, 실제 필터 체인에서는 `ext_proc/aigateway`가 Model Armor ext_proc보다 *먼저* 실행되고 백엔드 요청은 그 필터가 이미 읽은 원본 본문으로 만들어집니다. 그래서 모델은 원본 PII를 그대로 받습니다. 출력에 PII 전체가 나오면 응답 쪽 검사가 마스킹하지만, `max_tokens`로 잘린 값은 잡지 못합니다. 위 REDACTED_PII 레이턴시는 Model Armor/DLP 처리 비용을 잰 값이며, 실제로 마스킹이 됐다는 뜻은 아닙니다. 고치려면 Model Armor ext_proc가 `ext_proc/aigateway`보다 먼저 실행되도록 순서를 바꿔야 합니다.
+
 상세 벤치마크 스크립트 및 테스트 코드는 `tests/e2e/benchmark/benchmark.py`, `tests/e2e/benchmark/benchmark_model_armor.py`(`make benchmark-model-armor`, 5.3 수치는 로컬 시뮬레이션 모드 결과) 및 `tests/unit/`을 확인하십시오.
 
 ---
