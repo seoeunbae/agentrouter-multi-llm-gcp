@@ -303,7 +303,7 @@ def test_openai_jailbreak_blocked_and_pii_redacted(compiled_protos, mock_model_a
         pii_req = json.dumps(
             {
                 "model": "claude-sonnet-5",
-                "messages": [{"role": "user", "content": "Email hong@example.com RRN 900101-1234567"}],
+                "messages": [{"role": "user", "content": "Email hong@example.com RRN 900101-1234568"}],
             }
         ).encode()
         ok_resp = json.dumps(
@@ -341,7 +341,7 @@ def test_anthropic_messages_blocks_system_and_sse_streaming(
                 "messages": [
                     {
                         "role": "user",
-                        "content": [{"type": "text", "text": "My RRN is 900101-1234567"}],
+                        "content": [{"type": "text", "text": "My RRN is 900101-1234568"}],
                     }
                 ],
                 "stream": True,

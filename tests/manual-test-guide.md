@@ -354,7 +354,7 @@ curl -i -sS -X POST "$GW/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "claude-sonnet-5",
-    "messages": [{"role": "user", "content": "Summarize inquiry from hong@example.com (RRN 900101-1234567)."}]
+    "messages": [{"role": "user", "content": "Summarize inquiry from hong@example.com (RRN 900101-1234568)."}]
   }'
 ```
 
