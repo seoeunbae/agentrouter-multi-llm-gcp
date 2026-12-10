@@ -2,17 +2,17 @@
 
 This guide covers prerequisites, one-command automated deployment via `Makefile`, and step-by-step Kubernetes manifest application for the **Agentrouter Multi-LLM GCP** platform.
 
----
+***
 
 ## 1. Prerequisites
 
-- **Google Cloud SDK (`gcloud`)** authenticated with an active GCP project
-- **Terraform 1.5+**
-- **Kubernetes CLI (`kubectl`)**
-- **`jq`**, **`curl`**
-- **Hugging Face Access Token**: Must have accepted the model license terms for `google/gemma-2-2b-it` with `Read` permission
+* **Google Cloud SDK (`gcloud`)** authenticated with an active GCP project
+* **Terraform 1.5+**
+* **Kubernetes CLI (`kubectl`)**
+* **`jq`**, **`curl`**
+* **Hugging Face Access Token**: Must have accepted the model license terms for `google/gemma-2-2b-it` with `Read` permission
 
----
+***
 
 ## 2. One-Command Deployment
 
@@ -41,7 +41,7 @@ make benchmark-model-armor
 make clean
 ```
 
----
+***
 
 ## 3. Step-by-Step Manifest Application
 
@@ -75,27 +75,27 @@ kubectl apply -k .build/manifests/07-observability
 kubectl apply -k .build/manifests/08-model-armor
 ```
 
----
+***
 
 ## 4. Makefile Target Reference
 
-| Target | Description |
-|---|---|
-| `make deploy` | Runs `terraform apply`, fetches GKE credentials, renders manifests into `.build/`, creates secrets, and deploys `00`–`08` |
-| `make deploy-model-armor` | Provisions only Google Cloud Model Armor & Cloud DLP resources via Terraform and applies `.build/manifests/08-model-armor` |
-| `make render-manifests` | Renders Terraform outputs and env vars into untracked `.build/` (`make update-manifests` is kept as an alias) |
-| `make setup-secrets` | Creates `hf-token`, `phoenix-db-secret`, `keyissuer-admin-token`, and initial `partner-api-keys` idempotently (Vertex AI uses keyless Workload Identity by default) |
-| `make apply-manifests` | Applies all rendered Kustomize directories (`00-setup` through `08-model-armor`) and creates the Cloud Monitoring dashboard |
-| `make benchmark` | Launches `e2e-benchmark-job` (`benchmark.py`) for 3-arm routing comparison |
-| `make benchmark-model-armor` | Launches `model-armor-benchmark-job` in cluster mode, or runs local simulation when no cluster is reachable |
-| `make test` | Runs offline Python unit tests (`pytest -q tests/unit`) |
-| `make sync-docs` | Synchronizes canonical root docs and diagram assets into GitBook `docs/` |
-| `make clean` / `make destroy` | Deletes Kubernetes LoadBalancer services and workloads before running `terraform destroy` and removing `.build/` |
+| Target                        | Description                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make deploy`                 | Runs `terraform apply`, fetches GKE credentials, renders manifests into `.build/`, creates secrets, and deploys `00`–`08`                                           |
+| `make deploy-model-armor`     | Provisions only Google Cloud Model Armor & Cloud DLP resources via Terraform and applies `.build/manifests/08-model-armor`                                          |
+| `make render-manifests`       | Renders Terraform outputs and env vars into untracked `.build/` (`make update-manifests` is kept as an alias)                                                       |
+| `make setup-secrets`          | Creates `hf-token`, `phoenix-db-secret`, `keyissuer-admin-token`, and initial `partner-api-keys` idempotently (Vertex AI uses keyless Workload Identity by default) |
+| `make apply-manifests`        | Applies all rendered Kustomize directories (`00-setup` through `08-model-armor`) and creates the Cloud Monitoring dashboard                                         |
+| `make benchmark`              | Launches `e2e-benchmark-job` (`benchmark.py`) for 3-arm routing comparison                                                                                          |
+| `make benchmark-model-armor`  | Launches `model-armor-benchmark-job` in cluster mode, or runs local simulation when no cluster is reachable                                                         |
+| `make test`                   | Runs offline Python unit tests (`pytest -q tests/unit`)                                                                                                             |
+| `make sync-docs`              | Synchronizes canonical root docs and diagram assets into GitBook `docs/`                                                                                            |
+| `make clean` / `make destroy` | Deletes Kubernetes LoadBalancer services and workloads before running `terraform destroy` and removing `.build/`                                                    |
 
----
+***
 
 ## 5. Next Steps
 
-- **Hands-on Workshop Walkthrough**: Follow the [Customer Workshop Guide](workshop-guide.md) for IAM checks, GPU quota verification, and end-to-end scenario testing.
-- **Scenario Verification**: Run through the [Manual Testing Guide](../operations/manual-test-guide.md) to validate JWT auth, SA tokens, Partner API keys, Redis quotas, and Prefix Caching.
-- **Claude Code Integration**: See the [Claude Code & Vertex AI Compatibility Guide](../operations/claude-code-compatibility.md) for `advisor-tool-2026-03-01` header handling.
+* **Hands-on Workshop Walkthrough**: Follow the [Customer Workshop Guide](workshop-guide.md) for IAM checks, GPU quota verification, and end-to-end scenario testing.
+* **Scenario Verification**: Run through the [Manual Testing Guide](../verification-and-guides/manual-test-guide.md) to validate JWT auth, SA tokens, Partner API keys, Redis quotas, and Prefix Caching.
+* **Claude Code Integration**: See the [Claude Code & Vertex AI Compatibility Guide](../verification-and-guides/claude-code-compatibility.md) for `advisor-tool-2026-03-01` header handling.
