@@ -2,7 +2,7 @@
 
 This document provides step-by-step verification procedures for operators to validate Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router)), vLLM, GIE/EPP (llm-d-router), 3-tier multi-authentication (GCIP, Workload Identity, API keys), partner quota isolation, and Arize Phoenix observability pipelines deployed on GKE.
 
-***
+---
 
 ## 0. Test Architecture & Routing Overview
 
@@ -45,7 +45,7 @@ flowchart TD
     GW_KEY -.->|model: claude-sonnet-5 attempt| ERR_404["HTTP 404 Route Not Found\n(Blocks Unauthorized Models)"]
 ```
 
-***
+---
 
 ## 1. Environment Variables Setup
 
@@ -60,19 +60,17 @@ export GCP_PROJECT="${GCP_PROJECT:-<YOUR_PROJECT_ID>}"
 echo "Target Gateway: $GW"
 ```
 
-***
+---
 
 ## 2. Scenario 1: Corporate Employee Authentication (GCIP JWT)
 
 ### 1-1. Generate Employee JWT (Department: platform)
-
 ```bash
 export GT=$(./scripts/gcip-token.sh alice platform)
 python3 scripts/decode_jwt.py "$GT"
 ```
 
 ### 1-2. Vertex AI Gemini Call
-
 ```bash
 curl -s -X POST "$GW/v1/chat/completions" \
   -H "Authorization: Bearer $GT" \
@@ -83,11 +81,9 @@ curl -s -X POST "$GW/v1/chat/completions" \
     "max_tokens": 30
   }' | jq '{model: .model, content: .choices[0].message.content, finish_reason: .choices[0].finish_reason}'
 ```
-
 **Expected**: Returns HTTP 200 with model response.
 
 ### 1-3. Vertex AI Claude Call
-
 ```bash
 curl -s -X POST "$GW/v1/chat/completions" \
   -H "Authorization: Bearer $GT" \
@@ -98,11 +94,9 @@ curl -s -X POST "$GW/v1/chat/completions" \
     "max_tokens": 30
   }' | jq '{model: .model, content: .choices[0].message.content}'
 ```
-
 **Expected**: Returns HTTP 200 with model response.
 
 ### 1-4. In-Cluster GPU vLLM Call (Gemma 2B)
-
 ```bash
 curl -s -X POST "$GW/v1/chat/completions" \
   -H "Authorization: Bearer $GT" \
@@ -113,10 +107,9 @@ curl -s -X POST "$GW/v1/chat/completions" \
     "max_tokens": 30
   }' | jq '{model: .model, content: .choices[0].message.content}'
 ```
-
 **Expected**: Returns HTTP 200 from vLLM.
 
-***
+---
 
 ## 3. Scenario 2: Anti-Spoofing Security Verification (`/authtest`)
 
@@ -133,10 +126,9 @@ curl -s -X POST "$GW/authtest" \
     probe_result: (if .headers["x-tenant-id"] == "platform" then "PASS: Spoofing Prevented" else "FAIL: Spoofed" end)
   }'
 ```
-
 **Expected**: `received_tenant` is `"platform"`, returning `"PASS: Spoofing Prevented"`.
 
-***
+---
 
 ## 4. Scenario 3: Internal Microservice Authentication (Google SA ID Token)
 
@@ -154,24 +146,20 @@ curl -s -X POST "$GW/v1/chat/completions" \
     "max_tokens": 15
   }' | jq '{model: .model, content: .choices[0].message.content}'
 ```
-
 **Expected**: Returns HTTP 200 without requiring static credentials.
 
-***
+---
 
 ## 5. Scenario 4: External Partner API Key Authentication
 
 ### 4-1. Issue Partner API Key via Authenticated Key Issuer
-
 ```bash
 export PARTNER_KEY=$(kubectl exec -n routing deploy/keyissuer -- python3 /app/client.py | jq -r '.api_key')
 echo "Issued Key: ${PARTNER_KEY:0:25}..."
 ```
-
-_(The in-pod `client.py` automatically sends `Authorization: Bearer $KEYISSUER_ADMIN_TOKEN`; unauthenticated `POST /issue` requests return `HTTP 401`.)_
+*(The in-pod `client.py` automatically sends `Authorization: Bearer $KEYISSUER_ADMIN_TOKEN`; unauthenticated `POST /issue` requests return `HTTP 401`.)*
 
 ### 4-2. Verify Partner Route Access
-
 ```bash
 curl -s -X POST "$GW/v1/chat/completions" \
   -H "Host: $PARTNER_HOST" \
@@ -183,36 +171,30 @@ curl -s -X POST "$GW/v1/chat/completions" \
     "max_tokens": 20
   }' | jq '{model: .model, content: .choices[0].message.content}'
 ```
-
 **Expected**: Returns HTTP 200.
 
-***
+---
 
 ## 6. Scenario 5: Unauthorized Access & Block Verification
 
 ### 5-1. Request Without Authentication (Expect HTTP 401)
-
 ```bash
 curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{"model": "gemma-rr", "messages": [{"role": "user", "content": "unauth"}]}'
 ```
-
 **Expected**: `HTTP Status: 401`.
 
 ### 5-2. Expired or Invalid Token (Expect HTTP 401)
-
 ```bash
 curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/completions" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.invalid.signature" \
   -H "Content-Type: application/json" \
   -d '{"model": "gemma-rr", "messages": [{"role": "user", "content": "tampered"}]}'
 ```
-
 **Expected**: `HTTP Status: 401`.
 
 ### 5-3. Partner Domain Invalid Key (Expect HTTP 401)
-
 ```bash
 curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/completions" \
   -H "Host: $PARTNER_HOST" \
@@ -220,11 +202,9 @@ curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/compl
   -H "Content-Type: application/json" \
   -d '{"model": "gemma-rr", "messages": [{"role": "user", "content": "bad key"}]}'
 ```
-
 **Expected**: `HTTP Status: 401`.
 
 ### 5-4. Partner Domain Requesting Unauthorized Model (Expect HTTP 404)
-
 ```bash
 curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/completions" \
   -H "Host: $PARTNER_HOST" \
@@ -232,15 +212,13 @@ curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/compl
   -H "Content-Type: application/json" \
   -d '{"model": "claude-sonnet-5", "messages": [{"role": "user", "content": "cost leak probe"}]}'
 ```
-
 **Expected**: `HTTP Status: 404` (Model is not exposed in `partner-router`).
 
-***
+---
 
 ## 7. Scenario 6: Multi-Tenant Quota & Rate Limit Verification (Redis)
 
 ### 6-1. Retrieve Pre-Provisioned Low and High Quota Tenant Keys
-
 ```bash
 # Low quota: acme-corp (60 tokens/min limit)
 export ACME_KEY=$(kubectl get secret partner-api-keys -n routing -o jsonpath='{.data.acme-corp}' | base64 -d)
@@ -250,7 +228,6 @@ export GLOBEX_KEY=$(kubectl get secret partner-api-keys -n routing -o jsonpath='
 ```
 
 ### 6-2. Trigger Quota Exhaustion for acme-corp
-
 ```bash
 for i in 1 2 3; do
   CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$GW/v1/chat/completions" \
@@ -261,11 +238,9 @@ for i in 1 2 3; do
   echo "acme-corp call #$i: HTTP $CODE"
 done
 ```
-
 **Expected**: Call #1 and #2 return HTTP 200; subsequent calls return `HTTP 429`.
 
 ### 6-3. Verify Resource Isolation for globex
-
 ```bash
 curl -s -o /dev/null -w "globex HTTP Status: %{http_code}\n" -X POST "$GW/v1/chat/completions" \
   -H "Host: $PARTNER_HOST" \
@@ -273,15 +248,13 @@ curl -s -o /dev/null -w "globex HTTP Status: %{http_code}\n" -X POST "$GW/v1/cha
   -H "Content-Type: application/json" \
   -d '{"model": "gemma-rr", "messages": [{"role": "user", "content": "Quick test."}], "max_tokens": 15}'
 ```
-
 **Expected**: Returns `HTTP 200`, proving `acme-corp`'s throttling does not affect `globex`.
 
-***
+---
 
 ## 8. Scenario 7: Prefix Caching & EPP Routing Verification
 
-### 8-1. Warm Up Long System Prompt (\~2,000 Tokens)
-
+### 8-1. Warm Up Long System Prompt (~2,000 Tokens)
 ```bash
 LONG_PROMPT="You are a principal cloud enterprise architect. Analyze the distributed systems architecture, resilience mechanisms, and high-availability design for the following specifications in comprehensive detail: $(python3 -c 'print("System requirement block: " + "alpha beta gamma delta epsilon " * 350)')"
 
@@ -297,7 +270,6 @@ curl -s -w "\nCold TTFT/Total: %{time_starttransfer}s / %{time_total}s\n" -X POS
 ```
 
 ### 8-2. Request 2 (Warm Cache Hit)
-
 ```bash
 curl -s -w "\nWarm TTFT/Total: %{time_starttransfer}s / %{time_total}s\n" -X POST "$GW/v1/chat/completions" \
   -H "Authorization: Bearer $GT" \
@@ -308,25 +280,23 @@ curl -s -w "\nWarm TTFT/Total: %{time_starttransfer}s / %{time_total}s\n" -X POS
     \"max_tokens\": 20
   }" | jq -r '.choices[0].message.content // empty'
 ```
-
 **Expected**: Request 2 exhibits a **4x to 6x latency reduction** compared to Request 1.
 
-***
+---
 
 ## 9. Scenario 8: Arize Phoenix Observability Verification
 
-1.  Start port-forwarding to the Arize Phoenix service:
-
-    ```bash
-    kubectl port-forward -n phoenix svc/phoenix-service 6006:6006
-    ```
+1. Start port-forwarding to the Arize Phoenix service:
+   ```bash
+   kubectl port-forward -n phoenix svc/phoenix-service 6006:6006
+   ```
 2. Open `http://localhost:6006` in your browser.
 3. Verify traces in the **Traces** view:
-   * Status 200 OK spans for Gemini, Claude, and Gemma.
-   * Span attributes: `gen_ai.request.model`, `gen_ai.usage.prompt_tokens`, `gen_ai.usage.completion_tokens`.
-   * Latency metrics across ext-proc and backend execution phases.
+   - Status 200 OK spans for Gemini, Claude, and Gemma.
+   - Span attributes: `gen_ai.request.model`, `gen_ai.usage.prompt_tokens`, `gen_ai.usage.completion_tokens`.
+   - Latency metrics across ext-proc and backend execution phases.
 
-***
+---
 
 ## 10. Scenario 9: Google Cloud Monitoring & Prometheus Metrics Verification
 
@@ -338,7 +308,7 @@ POD1=$(kubectl get pods -n vllm -l app=vllm-server -o jsonpath='{.items[0].metad
 kubectl exec -n vllm $POD1 -c vllm -- curl -s http://localhost:8000/metrics | grep -E 'vllm:prefix_cache_hit|vllm:num_requests_running|vllm:gpu_cache_usage_factor'
 ```
 
-***
+---
 
 ## 11. Scenario 10: Claude Code CLI Direct Integration
 
@@ -358,10 +328,9 @@ unset CLAUDE_CODE_USE_VERTEX
 # 3. Test non-interactive prompt
 claude -p "Respond in 5 words: Hello Claude Code via Envoy AI Gateway!"
 ```
-
 **Expected**: Returns model response routed through Envoy AI Gateway with JWT validation and header injection applied transparently.
 
-***
+---
 
 ## 12. Scenario 11: Google Cloud Model Armor & Cloud DLP Guardrails (`08-model-armor`)
 
@@ -383,26 +352,26 @@ curl -i -sS -X POST "$GW/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "claude-sonnet-5",
-    "messages": [{"role": "user", "content": "Summarize inquiry from hong@example.com (RRN 900101-1234567)."}]
+    "messages": [{"role": "user", "content": "Summarize inquiry from hong@example.com (RRN 900101-1234568)."}]
   }'
 ```
 
-***
+---
 
 ## 13. Verification Summary Checklist
 
-| #  | Check Item                                 | Expected Result                                                       | Verified |
-| -- | ------------------------------------------ | --------------------------------------------------------------------- | -------- |
-| 1  | Gemini 2.5 Flash routing                   | HTTP 200, valid text generation                                       | \[ ]     |
-| 2  | Claude Sonnet 5 routing                    | HTTP 200, valid text generation                                       | \[ ]     |
-| 3  | Gemma 2B (gemma-rr) routing                | HTTP 200 from in-cluster vLLM                                         | \[ ]     |
-| 4  | Anti-spoofing (`/authtest`)                | Forced overwrite of forged tenant header (not blocked by Model Armor) | \[ ]     |
-| 5  | Google SA ID Token auth                    | HTTP 200 via Workload Identity                                        | \[ ]     |
-| 6  | Partner API Key auth                       | HTTP 200 via `partner.agent-router.internal`                          | \[ ]     |
-| 7  | Unauthenticated request rejection          | HTTP 401 Unauthorized                                                 | \[ ]     |
-| 8  | Unauthorized model access rejection        | HTTP 404 Route Not Found                                              | \[ ]     |
-| 9  | Multi-tenant quota isolation               | Target tenant throttled (429), other tenant normal (200)              | \[ ]     |
-| 10 | EPP prefix cache acceleration              | 4x to 6x latency reduction on warm prompt                             | \[ ]     |
-| 11 | Arize Phoenix trace persistence            | Traces visible on `:6006` backed by Cloud SQL                         | \[ ]     |
-| 12 | Claude Code CLI integration                | Direct prompt execution via gateway `/anthropic` endpoint             | \[ ]     |
-| 13 | Model Armor & Cloud DLP (`08-model-armor`) | Jailbreak blocked (`403`), PII masked (`REDACTED_PII`)                | \[ ]     |
+| # | Check Item | Expected Result | Verified |
+|---|---|---|---|
+| 1 | Gemini 2.5 Flash routing | HTTP 200, valid text generation | [ ] |
+| 2 | Claude Sonnet 5 routing | HTTP 200, valid text generation | [ ] |
+| 3 | Gemma 2B (gemma-rr) routing | HTTP 200 from in-cluster vLLM | [ ] |
+| 4 | Anti-spoofing (`/authtest`) | Forced overwrite of forged tenant header (not blocked by Model Armor) | [ ] |
+| 5 | Google SA ID Token auth | HTTP 200 via Workload Identity | [ ] |
+| 6 | Partner API Key auth | HTTP 200 via `partner.agent-router.internal` | [ ] |
+| 7 | Unauthenticated request rejection | HTTP 401 Unauthorized | [ ] |
+| 8 | Unauthorized model access rejection | HTTP 404 Route Not Found | [ ] |
+| 9 | Multi-tenant quota isolation | Target tenant throttled (429), other tenant normal (200) | [ ] |
+| 10 | EPP prefix cache acceleration | 4x to 6x latency reduction on warm prompt | [ ] |
+| 11 | Arize Phoenix trace persistence | Traces visible on `:6006` backed by Cloud SQL | [ ] |
+| 12 | Claude Code CLI integration | Direct prompt execution via gateway `/anthropic` endpoint | [ ] |
+| 13 | Model Armor & Cloud DLP (`08-model-armor`) | Jailbreak blocked (`403`), PII masked (`REDACTED_PII`) | [ ] |

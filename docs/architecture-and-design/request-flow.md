@@ -1,4 +1,4 @@
-# Inference Request Flow Architecture with Envoy AI Gateway
+# End-to-End Request Flow
 
 This document provides a comprehensive end-to-end request processing architecture for Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router)), Kubernetes Gateway API Inference Extension (GIE), llm-d-router (EPP), vLLM serving engines, Google Cloud Vertex AI (Gemini & Claude), Google Cloud Model Armor & Cloud DLP (`08-model-armor`), Arize Phoenix observability, 3-tier multi-authentication (GCIP JWT, Google SA ID Token, Partner API Key), and Redis-backed dual rate limiting and quota policies deployed on Google Kubernetes Engine (GKE).
 

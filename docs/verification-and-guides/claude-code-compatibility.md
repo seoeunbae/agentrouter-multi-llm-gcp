@@ -1,4 +1,4 @@
-# Claude Code Compatibility Guide for Vertex AI & Envoy AI Gateway
+# Claude Code & Vertex AI Compatibility
 
 This document analyzes the root cause of the `advisor-tool-2026-03-01` beta header error (`HTTP 400 Bad Request`) that occurs when invoking Google Cloud Vertex AI or Envoy AI Gateway from Claude Code (v2.1+). It provides immediate client-side remediation steps as well as long-term gateway-level architectural solutions.
 

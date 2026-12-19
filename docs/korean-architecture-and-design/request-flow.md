@@ -1,4 +1,4 @@
-# Envoy AI Gateway 및 추론 요청 처리 아키텍처
+# 엔드투엔드 요청 처리 흐름
 
 이 문서는 GKE 상에 배포된 Envoy AI Gateway, Kubernetes Gateway API Inference Extension(GIE), llm-d-router(EPP), vLLM 서빙 엔진, Vertex AI(Gemini 및 Claude), Google Cloud Model Armor & Cloud DLP(`08-model-armor`), Arize Phoenix 관측성, 3대 다중 인증(GCIP JWT, Google SA 토큰, 파트너 API Key), Redis 기반 듀얼 사용량 속도 제한과 쿼터 정책의 최신 엔드투엔드 요청 처리 흐름을 정리한 종합 설계 문서입니다.
 

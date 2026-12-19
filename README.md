@@ -260,4 +260,4 @@ curl -i -sS -X POST "$GW/v1/chat/completions" \
 For detailed deployment steps and Makefile targets, see the [Quickstart & Deployment Guide](docs/getting-started/quickstart.md).
 For step-by-step verification commands, see the [Manual Testing Guide](tests/manual-test-guide.md).
 For a comprehensive workshop walkthrough including IAM, GPU quota checks, and HF Token setup, see the [Customer Workshop Guide](docs/getting-started/workshop-guide.md).
-For root-cause analysis and gateway-side architectural solutions regarding Claude Code experimental beta headers (advisor-tool-2026-03-01) on Vertex AI, see the [Claude Code & Vertex AI Compatibility Guide](docs/operations/claude-code-compatibility.md).
+For root-cause analysis and gateway-side architectural solutions regarding Claude Code experimental beta headers (advisor-tool-2026-03-01) on Vertex AI, see the [Claude Code & Vertex AI Compatibility Guide](docs/verification-and-guides/claude-code-compatibility.md).
