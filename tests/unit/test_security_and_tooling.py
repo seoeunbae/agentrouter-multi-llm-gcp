@@ -121,3 +121,41 @@ def test_render_manifests_out_of_tree_and_resolves_placeholders(tmp_path):
 
 def test_gitbook_docs_are_in_sync_and_valid():
     assert SYNC_DOCS.sync(REPO_ROOT, check_only=True) == 0
+
+
+def test_gitbook_export_formatting_is_not_drift():
+    canonical = (
+        "# Title\n\n"
+        "- item one\n- item two\n\n"
+        "---\n\n"
+        "A paragraph that wraps\nacross two lines with ~ and `$A_B`.\n\n"
+        "*(note with `$KEYISSUER_ADMIN_TOKEN`)*\n\n"
+        "> [!NOTE]\n> quoted text\n\n"
+        "| A | B |\n|---|---|\n| 1 | 2 |\n\n"
+        "```bash\n   echo hi\n```\n"
+    )
+    gitbook = (
+        "# Title\n\n"
+        "* item one\n* item two\n\n"
+        "***\n\n"
+        "A paragraph that wraps across two lines with \\~ and `$A_B`.\n\n"
+        "_(note with `$KEYISSUER_ADMIN_TOKEN`)_\n\n"
+        "> [!NOTE] quoted text\n\n"
+        "| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n"
+        "```bash\n    echo hi\n```\n"
+    )
+    assert SYNC_DOCS.normalize_markdown(canonical) == SYNC_DOCS.normalize_markdown(gitbook)
+
+
+def test_content_change_is_drift():
+    base = "# Title\n\nRRN 900101-1234568\n"
+    assert SYNC_DOCS.normalize_markdown(base) != SYNC_DOCS.normalize_markdown(
+        base.replace("1234568", "1234567")
+    )
+
+
+def test_synced_page_h1_follows_summary_title():
+    out = SYNC_DOCS.transform_markdown(
+        "# Long Repo Title\n\nBody\n", "README.md", "docs/overview.md", title="Overview"
+    )
+    assert out.startswith("# Overview\n")

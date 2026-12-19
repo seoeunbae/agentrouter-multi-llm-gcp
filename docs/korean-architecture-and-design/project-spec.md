@@ -1,4 +1,4 @@
-# 프로젝트 설계 명세: Agentrouter 기반 멀티 LLM 서빙 아키텍처
+# 프로젝트 설계 명세
 
 ## 1. 아키텍처 개요
 - **인프라 계층:** GCP 프로젝트 `<YOUR_PROJECT_ID>`(리전 `asia-southeast1`), Gateway API 및 Cloud Storage FUSE CSI 드라이버가 활성화된 GKE Standard 클러스터. 2대의 NVIDIA L4 GPU Spot 노드풀(`g2-standard-8`). Cloud SQL PostgreSQL 16 인스턴스. 모델 가중치 보관용 Cloud Storage 버킷.

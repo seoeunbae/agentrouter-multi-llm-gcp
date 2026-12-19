@@ -21,54 +21,55 @@ import sys
 GITHUB_BLOB_BASE = "https://github.com/seoeunbae/agentrouter-multi-llm-gcp/blob/main"
 
 # (repo-relative canonical source path, repo-relative GitBook destination path under docs/)
+# Destinations follow the folder layout GitBook writes on export (see docs/SUMMARY.md).
 DOC_MAPPINGS = [
     ("README.md", "docs/overview.md"),
-    ("README.kr.md", "docs/ko/overview.md"),
-    ("PROJECT.md", "docs/architecture/project-spec.md"),
-    ("PROJECT.kr.md", "docs/ko/architecture/project-spec.md"),
+    ("README.kr.md", "docs/korean/overview.md"),
+    ("PROJECT.md", "docs/architecture-and-design/project-spec.md"),
+    ("PROJECT.kr.md", "docs/korean-architecture-and-design/project-spec.md"),
     (
         "design/reference-architectures.md",
-        "docs/architecture/reference-architectures.md",
+        "docs/architecture-and-design/reference-architectures.md",
     ),
     (
         "design/reference-architectures.kr.md",
-        "docs/ko/architecture/reference-architectures.md",
+        "docs/korean-architecture-and-design/reference-architectures.md",
     ),
     (
         "design/gateway-architecture-diagram.md",
-        "docs/architecture/gateway-resources.md",
+        "docs/architecture-and-design/gateway-resources.md",
     ),
     (
         "design/gateway-architecture-diagram.kr.md",
-        "docs/ko/architecture/gateway-resources.md",
+        "docs/korean-architecture-and-design/gateway-resources.md",
     ),
     (
         "design/architecture-request-flow.md",
-        "docs/architecture/request-flow.md",
+        "docs/architecture-and-design/request-flow.md",
     ),
     (
         "design/architecture-request-flow.kr.md",
-        "docs/ko/architecture/request-flow.md",
+        "docs/korean-architecture-and-design/request-flow.md",
     ),
-    ("tests/manual-test-guide.md", "docs/operations/manual-test-guide.md"),
+    ("tests/manual-test-guide.md", "docs/verification-and-guides/manual-test-guide.md"),
     (
         "tests/manual-test-guide.kr.md",
-        "docs/ko/operations/manual-test-guide.md",
+        "docs/korean-verification-and-guides/manual-test-guide.md",
     ),
 ]
 
 ASSET_MAPPINGS = [
     (
         "design/assets/ref-arch-agentrouter-multi-llm.png",
-        "docs/assets/ref-arch-agentrouter-multi-llm.png",
+        "docs/.gitbook/assets/ref-arch-agentrouter-multi-llm.png",
     ),
     (
         "design/assets/ref-arch-claude-apps-gateway.png",
-        "docs/assets/ref-arch-claude-apps-gateway.png",
+        "docs/.gitbook/assets/ref-arch-claude-apps-gateway.png",
     ),
     (
         "design/assets/ref-arch-claude-code-idp.png",
-        "docs/assets/ref-arch-claude-code-idp.png",
+        "docs/.gitbook/assets/ref-arch-claude-code-idp.png",
     ),
 ]
 
@@ -76,10 +77,10 @@ ASSET_MAPPINGS = [
 NATIVE_DOCS = [
     "docs/getting-started/quickstart.md",
     "docs/getting-started/workshop-guide.md",
-    "docs/operations/claude-code-compatibility.md",
-    "docs/ko/getting-started/quickstart.md",
-    "docs/ko/getting-started/workshop-guide.md",
-    "docs/ko/operations/claude-code-compatibility.md",
+    "docs/verification-and-guides/claude-code-compatibility.md",
+    "docs/korean-getting-started/quickstart.md",
+    "docs/korean-getting-started/workshop-guide.md",
+    "docs/korean-verification-and-guides/claude-code-compatibility.md",
 ]
 
 # Map repo-relative canonical paths -> path relative to docs/
@@ -94,6 +95,8 @@ GITHUB_LINK_PREFIXES = ("manifests/", "terraform/", "scripts/", "tests/e2e/")
 LANG_BANNER_RE = re.compile(r"^> \*\*Languages?:\*\*.*\n(?:\n)?", re.MULTILINE)
 MD_LINK_RE = re.compile(r"(!?\[[^\]]*\])\(([^)]+)\)")
 SUMMARY_LINK_RE = re.compile(r"^\*\s+\[[^\]]+\]\(([^)]+\.md)\)\s*$", re.MULTILINE)
+SUMMARY_ENTRY_RE = re.compile(r"^\*\s+\[([^\]]+)\]\(([^)]+\.md)\)\s*$", re.MULTILINE)
+H1_RE = re.compile(r"^# .*$", re.MULTILINE)
 
 
 def _rewrite_link_target(raw_target: str, src_rel: str, dst_rel: str) -> str:
@@ -134,9 +137,26 @@ def _rewrite_link_target(raw_target: str, src_rel: str, dst_rel: str) -> str:
     return raw_target
 
 
-def transform_markdown(text: str, src_rel: str, dst_rel: str) -> str:
-    """Transform a canonical Markdown file for GitBook docs/."""
+def load_summary_titles(repo_root: Path) -> dict[str, str]:
+    """Map docs/-relative page paths to their docs/SUMMARY.md titles."""
+    summary_path = repo_root / "docs" / "SUMMARY.md"
+    if not summary_path.exists():
+        return {}
+    text = summary_path.read_text(encoding="utf-8")
+    return {path: title for title, path in SUMMARY_ENTRY_RE.findall(text)}
+
+
+def transform_markdown(
+    text: str, src_rel: str, dst_rel: str, title: str | None = None
+) -> str:
+    """Transform a canonical Markdown file for GitBook docs/.
+
+    When ``title`` is given, the first H1 is replaced with it: GitBook uses the
+    SUMMARY.md title as the page H1 and rewrites it on every export.
+    """
     out = LANG_BANNER_RE.sub("", text, count=1)
+    if title:
+        out = H1_RE.sub(lambda _m: f"# {title}", out, count=1)
 
     lines = out.splitlines(keepends=True)
     in_fence = False
@@ -159,6 +179,88 @@ def transform_markdown(text: str, src_rel: str, dst_rel: str) -> str:
         transformed_lines.append(MD_LINK_RE.sub(_repl, line))
 
     return "".join(transformed_lines)
+
+
+_HR_RE = re.compile(r"(\*\s*){3,}|(-\s*){3,}|(_\s*){3,}")
+_LIST_RE = re.compile(r"^([-*+]|\d+[.)])\s+(.*)")
+_ESCAPE_RE = re.compile(r"\\([~_*#<>\[\]()|`!.+-])")
+_ITALIC_UNDERSCORE_RE = re.compile(r"(?<![\w_])_([^_\s][^_]*?)_(?![\w_])")
+_TABLE_DELIM_RE = re.compile(r":?-+:?")
+_CODE_SPAN_RE = re.compile(r"`[^`]*`")
+
+
+def normalize_markdown(text: str) -> list[str]:
+    """Reduce Markdown to its content so GitBook export formatting is not drift.
+
+    GitBook rewrites pages on export: `-` bullets become `*`, `---` becomes `***`,
+    soft-wrapped lines and blockquotes are joined, tables are re-padded, `*x*`
+    italics become `_x_`, some characters are backslash-escaped, and code inside
+    list items is re-indented. None of that changes what the page says, so it is
+    folded away here; any change to words, links, code or structure still shows.
+    """
+    out: list[str] = []
+    block: list[str] = []
+    block_kind = ""
+    in_fence = False
+
+    def flush() -> None:
+        nonlocal block_kind
+        if block:
+            out.append(block_kind + " ".join(block))
+            block.clear()
+        block_kind = ""
+
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if stripped.startswith(("```", "~~~")):
+            flush()
+            in_fence = not in_fence
+            out.append(stripped)
+            continue
+        if in_fence:
+            out.append(stripped)
+            continue
+        if not stripped:
+            flush()
+            continue
+        if _HR_RE.fullmatch(stripped):
+            flush()
+            out.append("<hr>")
+            continue
+        line = _ESCAPE_RE.sub(r"\1", stripped)
+        # Hide code spans so underscores inside them (`$A_B`) are not read as italics.
+        spans: list[str] = []
+        line = _CODE_SPAN_RE.sub(lambda m: spans.append(m.group(0)) or f"\x00{len(spans) - 1}\x00", line)
+        line = _ITALIC_UNDERSCORE_RE.sub(r"*\1*", line)
+        line = re.sub("\x00(\\d+)\x00", lambda m: spans[int(m.group(1))], line)
+        line = re.sub(r"\s+", " ", line)
+        if line.startswith("|"):
+            flush()
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            cells = ["---" if _TABLE_DELIM_RE.fullmatch(c) else c for c in cells]
+            out.append("|".join(cells))
+            continue
+        if line.startswith(">"):
+            content = line[1:].strip()
+            if block_kind != "> ":
+                flush()
+                block_kind = "> "
+            if content:
+                block.append(content)
+            continue
+        match = _LIST_RE.match(line)
+        if match or line.startswith("#"):
+            flush()
+            if match:
+                marker = "*" if match.group(1) in "-*+" else "1."
+                line = f"{marker} {match.group(2)}"
+            out.append(line)
+            continue
+        if block_kind == "> ":
+            flush()
+        block.append(line)
+    flush()
+    return out
 
 
 def validate_gitbook_tree(repo_root: Path) -> list[str]:
@@ -225,6 +327,7 @@ def validate_gitbook_tree(repo_root: Path) -> list[str]:
 def sync(repo_root: Path, check_only: bool = False) -> int:
     drifted: list[tuple[str, str]] = []
     synced = 0
+    titles = load_summary_titles(repo_root)
 
     for src_rel, dst_rel in DOC_MAPPINGS:
         src = repo_root / src_rel
@@ -232,9 +335,14 @@ def sync(repo_root: Path, check_only: bool = False) -> int:
         if not src.exists():
             print(f"ERROR: Source file missing: {src_rel}", file=sys.stderr)
             return 1
-        expected = transform_markdown(src.read_text(encoding="utf-8"), src_rel, dst_rel)
+        title = titles.get(posixpath.relpath(dst_rel, "docs"))
+        expected = transform_markdown(
+            src.read_text(encoding="utf-8"), src_rel, dst_rel, title=title
+        )
         current = dst.read_text(encoding="utf-8") if dst.exists() else None
-        if current != expected:
+        # Compare content, not formatting, so a GitBook export alone is not drift
+        # and a sync does not churn pages GitBook has only re-formatted.
+        if current is None or normalize_markdown(current) != normalize_markdown(expected):
             if check_only:
                 drifted.append((src_rel, dst_rel))
             else:

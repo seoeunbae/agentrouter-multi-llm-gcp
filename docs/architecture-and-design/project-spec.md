@@ -1,4 +1,4 @@
-# Project Specification: Multi-LLM Serving Architecture with Agentrouter
+# Project Specification
 
 ## 1. Architecture Overview
 - **Infrastructure Layer:** GCP Project `<YOUR_PROJECT_ID>` (`asia-southeast1`), GKE Standard cluster with Gateway API and GCS FUSE CSI driver enabled. L4 GPU NodePool (2x `g2-standard-8`, spot=true). Cloud SQL PostgreSQL 16. GCS Bucket for model weights.

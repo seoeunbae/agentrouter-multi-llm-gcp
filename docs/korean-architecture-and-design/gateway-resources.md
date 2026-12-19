@@ -1,4 +1,4 @@
-# Envoy AI Gateway 및 Kubernetes Gateway API 리소스 아키텍처
+# 게이트웨이 및 리소스 계층 구조
 
 이 문서는 Kubernetes Gateway API, Envoy Gateway, Envoy AI Gateway(Agent Router)의 핵심 리소스 간 계층 구조와 동작 원리를 정리한 아키텍처 문서입니다.
 

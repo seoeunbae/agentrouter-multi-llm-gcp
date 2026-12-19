@@ -1,4 +1,4 @@
-# Resource Architecture: Envoy AI Gateway & Kubernetes Gateway API
+# Gateway & Resource Hierarchy
 
 This document provides an architectural overview of the core resources and hierarchy across the Kubernetes Gateway API, Envoy Gateway, and Envoy AI Gateway ([Agentrouter](https://github.com/theagentrouter/agent-router)).
 
